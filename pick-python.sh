@@ -1,4 +1,4 @@
-# Sourced by install.sh and uninstall.sh: sets PYTHON to the first of $AGENT_TRACKER_PYTHON, /opt/homebrew/bin/python3,
+# Sourced by install.sh, uninstall.sh and bin/pr-reminder-test: sets PYTHON to the first of $AGENT_TRACKER_PYTHON, /opt/homebrew/bin/python3,
 # /usr/local/bin/python3, /usr/bin/python3 that is executable and reports Python 3.15 or newer (R-INS-01, R-INS-03).
 
 find_python() {

@@ -41,7 +41,11 @@ It asks a few questions (each has a default). Options:
 The installer copies the app to `~/.agent-tracker/app`, writes your settings to
 `~/.agent-tracker/states/config.json`, adds the tracker's hooks to `~/.claude/settings.json`
 (a backup is made first), installs the two skills, links the OpenCode plugin and, unless told
-not to, starts a launchd agent. It finishes with a self-test run against throwaway directories.
+not to, starts a launchd agent. It also copies the notification sound (when the app folder holds
+one) to `~/Library/Sounds`.
+
+Right after the app is copied, the installer runs a self-test against throwaway directories. If it
+fails, the previous app is put back and nothing else changes.
 
 ## Use
 
@@ -60,11 +64,13 @@ Helper commands live in `~/.agent-tracker/app/bin`:
 
     ~/.agent-tracker/app/uninstall.sh
 
-removes the tracker's own entries (hooks, skills, plugin link, launchd agent) and leaves your
-data and everything else in your settings alone. Add `--no-launchd` to leave launchd untouched.
+removes the tracker's own entries (hooks, skills, plugin link, notification sound, launchd agent)
+and leaves your data and everything else in your settings alone. The program files in
+`~/.agent-tracker/app` stay in place. Add `--no-launchd` to leave launchd untouched.
 
-## Building a release
+## Building a release (from a git clone)
 
+`make-dist.sh` is not part of the release archive; it is for people working from a git clone.
 `./make-dist.sh` writes `dist/agent-tracker-<VERSION>.tgz` from the committed state of the
 repository (it refuses to run while tracked files have uncommitted changes). Files marked
 `export-ignore` in `.gitattributes` are left out of the archive.
