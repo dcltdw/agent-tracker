@@ -6,6 +6,7 @@ work: read (a missing, empty or unreadable file is a new one), change, write who
 """
 import os
 import re
+import threading
 
 from . import clock
 from .fsutil import write_atomic
@@ -16,6 +17,7 @@ WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 BODY_LIMIT = 400
 BLOCK_HEADING = "### Pick up here"
 
+_write_lock = threading.Lock()      # the briefing's thread and the poll both read-modify-write month files
 _DAY_HEADING = re.compile(r"## (\d{4}-\d\d-\d\d)(?!\w)")           # Unicode digits and letters, R-LOG-04
 _TIMED_BULLET = re.compile(r"- (\d\d):(\d\d)(?!\w)")                # R-LOG-10
 
@@ -132,7 +134,9 @@ def add_entry(text, epoch, body):
 
 def add_block(text, epoch, briefing_lines):
     """The month file's new text with the day's "Pick up here" block, or None when the day already has one (R-LOG-22
-    to R-LOG-25). `epoch` is when the briefing run started; each line has its whitespace collapsed (R-LOG-23)."""
+    to R-LOG-25). `epoch` is when the briefing run started. Callers pass complete `- ` bullet lines (R-LOG-22; the
+    block is the heading plus the run of `- ` lines that are not timed bullets); each line has its whitespace collapsed
+    (R-LOG-23) and a line that is empty after that is dropped."""
     date, hhmm, moment = local_parts(epoch)
     lines = _lines(text, moment)
     block = ["%s (%s)" % (BLOCK_HEADING, hhmm)] + [t for t in (tidy(line) for line in briefing_lines) if t]
@@ -168,9 +172,10 @@ def update_month(worklog_dir, epoch, change):
     nothing. The file is written whole by replacement with mode 0600 (R-LOG-13)."""
     moment = local_parts(epoch)[2]
     path = month_path(worklog_dir, moment)
-    new = change(read_month(path))
-    if new is not None:
+    with _write_lock:
+        new = change(read_month(path))
+        if new is None:
+            return False
         os.makedirs(worklog_dir, exist_ok=True)
         write_atomic(path, new)
         return True
-    return False

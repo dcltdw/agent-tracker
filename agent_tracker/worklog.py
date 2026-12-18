@@ -54,7 +54,7 @@ def sink(worklog_dir):
 
 def add_pickup_block(worklog_dir, epoch, briefing_lines):
     """Leave the day's "Pick up here" block in the work log (R-LOG-22 to R-LOG-25); `epoch` is when the briefing run
-    started. True when the file changed, False when the day already had a block."""
+    started; `briefing_lines` are complete `- ` bullets, empty ones are dropped (monthfile.add_block). True when the file changed, False when the day already had a block."""
     return monthfile.update_month(worklog_dir, epoch, lambda text: monthfile.add_block(text, epoch, briefing_lines))
 
 

@@ -132,16 +132,22 @@ def _parse_frontmatter(block):
     return fields
 
 
-def record_reasons(record):
-    """The reasons a normalised record is refused for, in order (R-SES-30..38); empty when it is good."""
+def split_record(record):
+    """(fields, body) of a normalised record (R-SES-30, R-SES-32, R-SES-38); fields is None without frontmatter."""
     match = _FRONTMATTER.match(record)
     if match is None:
-        return [MISSING_FRONTMATTER]
-    fields = _parse_frontmatter(match.group(1))
+        return None, record.strip()
     body = record[match.end():]
     if body.startswith("\n"):
         body = body[1:]
-    body = body.strip()
+    return _parse_frontmatter(match.group(1)), body.strip()
+
+
+def record_reasons(record):
+    """The reasons a normalised record is refused for, in order (R-SES-30..38); empty when it is good."""
+    fields, body = split_record(record)
+    if fields is None:
+        return [MISSING_FRONTMATTER]
     reasons = []
     if len(record) > RECORD_LIMIT:
         reasons.append("record is %d characters; the limit is %d" % (len(record), RECORD_LIMIT))

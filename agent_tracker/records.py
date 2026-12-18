@@ -2,8 +2,7 @@
 import os
 import re
 
-from . import clock
-from .agentstate import _FRONTMATTER, _parse_frontmatter       # the record reader of R-SES-30 and R-SES-32
+from . import agentstate, clock
 from .fsutil import write_atomic
 from .monthfile import tidy
 
@@ -14,14 +13,8 @@ ID_LENGTH = 8
 def split_record(text):
     """(fields, body) of a record text (R-LOG-33): CR LF becomes LF and the text is trimmed; without frontmatter the whole
     text is the body."""
-    text = text.replace("\r\n", "\n").strip()
-    match = _FRONTMATTER.match(text)
-    if match is None:
-        return {}, text
-    body = text[match.end():]
-    if body.startswith("\n"):
-        body = body[1:]
-    return _parse_frontmatter(match.group(1)), body.strip()
+    fields, body = agentstate.split_record(text.replace("\r\n", "\n").strip())
+    return fields or {}, body
 
 
 def slug(title):
