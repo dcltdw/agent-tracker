@@ -54,21 +54,25 @@ def wait(step):
     `step.wait_ended`; `step.waited` is the business time waited so far (None when not waiting)."""
     mem = step.session.mem
     previous = mem.last_state
-    if step.state == "waiting":
-        if previous != "waiting":
-            mem.waiting_since = step.since if step.since is not None else step.now
-            mem.alerted_at = None
-            mem.reminders_sent = 0
-            step.new_wait = True
-    elif step.state == "running":
-        if previous != "running":
-            mem.waiting_since = None
-            mem.alerted_at = None
-            mem.reminders_sent = 0
-            step.wait_ended = not step.first
+    # Everything that can raise (a `since` that is not a number, a bad window) is computed before `mem` is touched, so a
+    # failing poll leaves every wait field as it was (R-ENG-97).
+    start = mem.waiting_since
+    new_wait = step.state == "waiting" and previous != "waiting"
+    if new_wait:
+        start = step.since if step.since is not None else step.now
+    if step.state == "waiting" and start is not None:
+        step.waited = business.business_seconds(step.calendar, start, step.now)
+    if new_wait:
+        mem.waiting_since = start
+        mem.alerted_at = None
+        mem.reminders_sent = 0
+        step.new_wait = True
+    elif step.state == "running" and previous != "running":
+        mem.waiting_since = None
+        mem.alerted_at = None
+        mem.reminders_sent = 0
+        step.wait_ended = not step.first
     # any other state (gone, ended, one this stage does not know) leaves the wait as it is (R-ENG-30, R-ENG-05)
-    if step.state == "waiting" and mem.waiting_since is not None:
-        step.waited = business.business_seconds(step.calendar, mem.waiting_since, step.now)
 
 
 def first_sight(step):
@@ -91,4 +95,7 @@ def first_sight(step):
 def finish(step):
     """The state seen at this poll is remembered for the next one (R-ENG-85). Last, so that a phase that raises leaves
     the previous state and the same transition is found again at the next poll."""
-    step.session.mem.last_state = step.state
+    mem = step.session.mem
+    if mem.lifecycle == "done" and step.state == "ended":
+        return                                   # a done session does not take `ended` (R-ENG-85)
+    mem.last_state = step.state

@@ -29,6 +29,7 @@ class Observation:
     title: str = ""
     summary: str = ""
     done_request: float | None = None   # epoch of a finish request (done.json), None when there is none
+    stale: bool = False           # facts could not be refreshed: only title and summary are taken, the session is not stepped
 
 
 def parse_facts(key, data):

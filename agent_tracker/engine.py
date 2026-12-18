@@ -82,11 +82,12 @@ class Engine:
     def add_phase(self, name, fn, before=None, after=None):
         """Register `fn(step)` as a session phase: at the end, or just before/after the phase named `before`/`after`."""
         index = len(self.phases)
-        for i, (existing, _fn) in enumerate(self.phases):
-            if existing == before:
-                index = i
-            elif existing == after:
-                index = i + 1
+        anchor = before or after
+        if anchor is not None:
+            names = [existing for existing, _fn in self.phases]
+            if anchor not in names:
+                raise ValueError("no session phase named %r (phases: %s)" % (anchor, ", ".join(names)))
+            index = names.index(anchor) + (0 if before else 1)
         self.phases.insert(index, (name, fn))
 
     def session(self, key):
@@ -145,6 +146,11 @@ class Engine:
                 if session is not None and session.archived:
                     continue
                 first = session is None          # nothing held for this folder: first sight (R-ENG-10)
+                if obs.stale:
+                    # facts frozen (R-ENG-64/102): only title and summary follow the files; no phase runs
+                    if session is not None and session.obs is not None:
+                        session.obs.title, session.obs.summary = obs.title, obs.summary
+                    continue
                 if first:
                     session = Session(key)
                 if first:
