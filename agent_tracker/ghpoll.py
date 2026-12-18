@@ -43,10 +43,10 @@ def run_gh(argv):
     """(status, stdout, stderr) of one `gh` run; PollError when it cannot run or lasts over 30 seconds (R-PRW-04, 05, 07)."""
     try:
         code, out, err = run_tool(argv, None, RUN_SECONDS, None, None)
+    except TimeoutError:            # before OSError, which it is a kind of
+        raise PollError("gh failed to run: %s" % (subprocess.TimeoutExpired(argv, RUN_SECONDS),)) from None
     except (OSError, ValueError) as exc:
         raise PollError("gh failed to run: %s" % (exc,)) from None
-    except TimeoutError:
-        raise PollError("gh failed to run: %s" % (subprocess.TimeoutExpired(argv, RUN_SECONDS),)) from None
     return code, _text(out), _text(err)
 
 
