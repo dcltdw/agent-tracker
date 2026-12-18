@@ -2,9 +2,11 @@
 
 ## Progress
 
-- Tasks done: 1 foundation, 2 bin/cc-hook, 3 bin/agent-state + skill, 4 OpenCode plugin, 5 engine core A.
-- Current stage: 3 (engine). Next task: 6 (alerts, notifications, reminders, orphans, titles).
-- Stage 1–3 tests needing Tasks 6–9 and stages 4–6 still fail, as expected.
+- Stages done: 1, 2, 3 (Tasks 1–9: foundation, hook, agent-state + skill, OpenCode plugin, engine,
+  alerts/notifications, parking/done/POST, OpenCode collector, tab labels).
+- Current stage: 4 (work log). Next task: 10 (month file, entries, records).
+- Checkpoint after stage 3 (test_00–03, 470 tests): remaining failures need the work log (stage 4),
+  the PR watcher (stage 5) or `bin/standup`/`bin/briefing` (stage 6).
 - SDD ledger (git-ignored, the detailed record): `.superpowers/sdd/README/progress.md`.
 
 ## Deviations from the spec
