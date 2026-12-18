@@ -1,0 +1,7 @@
+{
+  "name": "agent-tracker-opencode",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenCode server plugin for the agent tracker: agent_state_* tools and a /done command."
+}
