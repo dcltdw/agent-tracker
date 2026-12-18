@@ -3,13 +3,14 @@
 
   collect (unlocked)  when a gh poll is due (R-PRW-34), ask `gh` (`ghpoll.poll`): the answer goes to `ctx.data["pr"]`
   step    (locked)    apply a complete answer: begin, keep and end each PR's records (`prrecords.advance`), drop the PRs
-                      that are gone, or note a failure; alerts that begin go to `ctx.data["pr_alerts"]` (plain dicts)
+                      that are gone, or note a failure; first alerts and reminders are queued as Actions in `ctx.data["actions"]` (`prnotify`)
   persist (locked)    write each PR's tracker.json when it changed, move the folders of the gone PRs under `.archive`
   snapshot            `prs`, `banner` and `pr_health`; the request-time finaliser fills each entry's `business_seconds`
 """
+import copy
 import os
 
-from . import archive, business
+from . import archive, business, prdismiss, prnotify
 from .fsutil import read_json, write_json
 from .ghpoll import poll
 from .log import log
@@ -19,6 +20,7 @@ from .statedir import scan_keys
 
 GROUPS = ("approved", "changes", "ci_failed", "awaiting", "draft")
 BANNER_KINDS = ("approved", "changes", "comments", "ci_failed")
+DIMENSION_OF = {"approved": "review", "changes": "review", "ci_failed": "ci", "comments": "comments"}
 SLOW_POLL_SECONDS = 600          # after three failed polls in a row (R-PRW-34)
 FAILURES_BEFORE_SLOW = 3
 
@@ -65,6 +67,7 @@ class PrWatcher:
         tracker.on_poll("persist", self.persist)
         tracker.contribute_snapshot(self.contribute)
         tracker.on_request_snapshot(self.finalise)
+        prdismiss.register(self)
 
     # -- startup (R-STO-81, R-PRW-27, R-PRW-35)
     def load(self, tracker):
@@ -87,7 +90,6 @@ class PrWatcher:
             ctx.data["pr"] = poll(ctx.config.gh_host)
 
     def step(self, ctx):
-        ctx.data["pr_alerts"] = []
         if not ctx.config.pr_watch:
             self.seed = True                                   # R-PRW-29: nothing is stepped, asked or archived
             return
@@ -98,14 +100,16 @@ class PrWatcher:
         if not result.complete:
             self._fail(result.error, ctx.now, config)
             return
-        for key, obs in result.observations.items():
-            state = self.prs.get(key)
-            created = state is None
-            if created:
-                state = PrState(key, ctx.now, obs, mark=None if self.seed else 0.0)
-            ctx.data["pr_alerts"].extend(advance(state, obs, ctx.now, self.seed, config.approval_ci_wait_minutes))
-            if created:
-                self.prs[key] = state
+        try:
+            for key, obs in result.observations.items():
+                self._step_pr(ctx, key, obs)
+        except Exception:
+            # R-PRW-57: the poll fails, but the PRs stepped before the failing one keep their rows and files
+            for state in self.prs.values():
+                self.save(state)
+            self._set_known_keys()
+            self.tracker.publish_snapshot(ctx)
+            raise
         for key in [k for k in self.prs if k not in result.observations]:    # R-PRW-35
             del self.prs[key]
             self.gone.append(key)
@@ -117,6 +121,17 @@ class PrWatcher:
         self.last_poll = ctx.now
         self.next_poll = ctx.now + config.gh_poll_seconds
         ctx.data["pr_applied"] = True
+
+    def _step_pr(self, ctx, key, obs):
+        """Step one PR on a copy, so that a failure leaves it (and a new PR's absence) as it was."""
+        config = ctx.config
+        existing = self.prs.get(key)
+        state = copy.deepcopy(existing) if existing else PrState(key, ctx.now, obs, mark=None if self.seed else 0.0)
+        alerts = advance(state, obs, ctx.now, self.seed, config.approval_ci_wait_minutes)
+        skip = {DIMENSION_OF[a["what"]] for a in alerts}       # a record that alerted now has nothing to remind yet
+        later = prnotify.reminders(state, ctx.now, config, ctx.calendar, skip)
+        ctx.data["actions"].extend(prnotify.first_actions(alerts) + later)
+        self.prs[key] = state
 
     def _fail(self, error, now, config):
         """R-PRW-30 to R-PRW-34: a failed or incomplete poll changes nothing about any PR."""
