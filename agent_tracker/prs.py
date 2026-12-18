@@ -20,7 +20,6 @@ from .statedir import scan_keys
 
 GROUPS = ("approved", "changes", "ci_failed", "awaiting", "draft")
 BANNER_KINDS = ("approved", "changes", "comments", "ci_failed")
-DIMENSION_OF = {"approved": "review", "changes": "review", "ci_failed": "ci", "comments": "comments"}
 SLOW_POLL_SECONDS = 600          # after three failed polls in a row (R-PRW-34)
 FAILURES_BEFORE_SLOW = 3
 
@@ -100,13 +99,15 @@ class PrWatcher:
         if not result.complete:
             self._fail(result.error, ctx.now, config)
             return
+        stepped = []
         try:
             for key, obs in result.observations.items():
                 self._step_pr(ctx, key, obs)
+                stepped.append(key)
         except Exception:
             # R-PRW-57: the poll fails, but the PRs stepped before the failing one keep their rows and files
-            for state in self.prs.values():
-                self.save(state)
+            for key in stepped:
+                self.save(self.prs[key])
             self._set_known_keys()
             self.tracker.publish_snapshot(ctx)
             raise
@@ -128,9 +129,11 @@ class PrWatcher:
         existing = self.prs.get(key)
         state = copy.deepcopy(existing) if existing else PrState(key, ctx.now, obs, mark=None if self.seed else 0.0)
         alerts = advance(state, obs, ctx.now, self.seed, config.approval_ci_wait_minutes)
-        skip = {DIMENSION_OF[a["what"]] for a in alerts}       # a record that alerted now has nothing to remind yet
+        skip = {prnotify.DIMENSION_OF[a["what"]] for a in alerts}       # a record that alerted now has nothing to remind yet
         later = prnotify.reminders(state, ctx.now, config, ctx.calendar, skip)
-        ctx.data["actions"].extend(prnotify.first_actions(alerts) + later)
+        order = ("review", "ci", "comments")            # R-PRW-60: one PR's alerts by dimension, a record sends one
+        pairs = sorted(prnotify.first_actions(alerts) + later, key=lambda pair: order.index(pair[0]))
+        ctx.data["actions"].extend(action for _dimension, action in pairs)
         self.prs[key] = state
 
     def _fail(self, error, now, config):

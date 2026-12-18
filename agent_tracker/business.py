@@ -24,10 +24,10 @@ def hours_text(hours):
     return str(hours)
 
 
-def reminders_due(waited_seconds, interval_hours):
+def reminders_due(waited_seconds, interval_hours, epsilon=0.0):
     """How many reminders the wait has earned: the floor of waited hours over the interval (R-ENG-19). An interval of
-    0 raises ZeroDivisionError (R-ENG-99, a quirk) and a negative one gives a number below 0 (no reminder is due)."""
-    return math.floor(waited_seconds / (interval_hours * HOUR))
+    0 raises ZeroDivisionError (R-ENG-99, a quirk), `epsilon` is the rounding allowance of R-PRW-53, and a negative one gives a number below 0 (no reminder is due)."""
+    return math.floor(waited_seconds / (interval_hours * HOUR) + epsilon)
 
 
 def waited_at_least(waited_seconds, hours):

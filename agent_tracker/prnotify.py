@@ -4,8 +4,6 @@ earned (R-PRW-53 to R-PRW-56).
 The alerts are `Action("alert", key, pr=True, title=, body=)`, appended to the poll's actions during the locked step; the
 unlocked `notify.send_poll` batches and sends them after the session alerts (R-PRW-60).
 """
-import math
-
 from . import business
 from .engine import Action
 from .facts import collapse
@@ -14,6 +12,7 @@ from .notify import BODY_LIMIT, TITLE_LIMIT, cut, hours_label
 ICONS = {"approved": "✅ Approved", "changes": "✋ Changes requested", "ci_failed": "❌ CI failed"}
 REMINDER_TEXT = {"review": {"approved": "Approved %sh, not merged", "changes": "Changes requested %sh"},
                  "ci": {"failed": "CI failing %sh"}, "comments": {"comments": "New comments %sh, unread"}}
+DIMENSION_OF = {"approved": "review", "changes": "review", "ci_failed": "ci", "comments": "comments"}
 EPSILON = 1e-9           # the quotient is allowed one billionth for rounding (R-PRW-53)
 
 
@@ -43,11 +42,12 @@ def _action(alert, title, body):
 
 
 def first_actions(alerts):
-    return [_action(a, *first_alert(a)) for a in alerts]
+    """[(dimension, Action)] for the first alerts of one PR."""
+    return [(DIMENSION_OF[a["what"]], _action(a, *first_alert(a))) for a in alerts]
 
 
 def reminders(state, now, config, calendar, skip):
-    """Count the reminders each alerting record of `state` has earned and return the Actions to send, at most one per
+    """Count the reminders each alerting record of `state` has earned and return [(dimension, Action)] to send, at most one per
     record. `skip` names the dimensions whose record began at this poll and alerted (nothing to remind yet). An interval
     of 0 raises ZeroDivisionError (R-PRW-57: a quirk); a negative one earns nothing."""
     actions = []
@@ -58,12 +58,13 @@ def reminders(state, now, config, calendar, skip):
         if record is None or record["held"] or dimension in skip:
             continue
         waited = business.business_seconds(calendar, record["since"], now)
-        due = math.floor(waited / (config.reminder_business_hours * business.HOUR) + EPSILON)
+        due = business.reminders_due(waited, config.reminder_business_hours, EPSILON)
         if due <= record["reminders_sent"]:
             continue
         if config.hourly_reminders:
             hours = hours_label(config.reminder_business_hours * due)
             text = REMINDER_TEXT[dimension][record["kind"]] % hours
-            actions.append(_action(alert, cut(collapse("⏰ " + text + _suffix(alert)), TITLE_LIMIT), _body(alert)))
+            actions.append((dimension, _action(alert, cut(collapse("⏰ " + text + _suffix(alert)), TITLE_LIMIT),
+                                               _body(alert))))
         record["reminders_sent"] = due
     return actions
