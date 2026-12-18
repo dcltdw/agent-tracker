@@ -76,6 +76,8 @@ class Router:
         return self._post_fixed.get(path)
 
     def handle_get(self, req):
+        if req.headers.get("Host") not in ("127.0.0.1:%d" % req.port, "localhost:%d" % req.port):
+            return error_response(403, "bad host")                        # R-DSH-04: before the path is looked at
         fn = self._get.get(req.path)
         if fn is None:
             for prefix, candidate in self._get_prefix:
@@ -105,6 +107,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(resp.status)
         self.send_header("Content-Type", resp.content_type)
         self.send_header("Content-Length", str(len(resp.body)))
+        self.send_header("Cache-Control", "no-store")                     # R-DSH-05: every answer
         for name, value in resp.headers:
             self.send_header(name, value)
         self.end_headers()
@@ -116,6 +119,18 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self._serve("POST")
+
+    def _refuse(self):                                                    # R-DSH-06: only GET and POST are served
+        body = json.dumps({"error": "not implemented"}).encode("utf-8")
+        self.send_response(501)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _refuse
 
     def log_message(self, format, *args):  # the access log would drown tracker.log
         pass
