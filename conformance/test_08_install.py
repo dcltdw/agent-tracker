@@ -468,8 +468,8 @@ class FreshYes(TrackerCase):
 
     def test_default_config(self):
         """Rules: R-INS-27, R-INS-34, R-INS-35"""
-        expected = [("workday", "09:00-17:00"), ("pr_watch", True), ("tab_titles", True), ("briefing", True),
-                    ("standup_recap", True), ("digest_reminder", True), ("standup_jira_projects", []),
+        expected = [("workday", "09:00-17:00"), ("pr_watch", True), ("tab_titles", True), ("opencode", True),
+                    ("briefing", True), ("standup_recap", True), ("digest_reminder", True), ("standup_jira_projects", []),
                     ("standup_days", [0, 1, 3]), ("standup_time", "11:00"), ("standup_recap_time", "10:45"),
                     ("notification_sound", DEFAULT_SOUND), ("port", self.box.port)]
         raw = read(self.w.config)
@@ -549,8 +549,8 @@ class DefaultsWithoutPort(InstallCase):
         p = self.yes()
         w = self.w
         self.assertEqual(w.config_json(), {
-            "workday": "09:00-17:00", "pr_watch": True, "tab_titles": True, "briefing": True, "standup_recap": True,
-            "digest_reminder": True, "standup_jira_projects": [], "standup_days": [0, 1, 3], "standup_time": "11:00",
+            "workday": "09:00-17:00", "pr_watch": True, "tab_titles": True, "opencode": True, "briefing": True,
+            "standup_recap": True, "digest_reminder": True, "standup_jira_projects": [], "standup_days": [0, 1, 3], "standup_time": "11:00",
             "standup_recap_time": "10:45", "notification_sound": DEFAULT_SOUND})
         self.assertIn("Hooks: installed in a new " + w.settings + "\n", p.stdout)
         self.assertEqual(w.settings_backups(), [])
@@ -768,12 +768,13 @@ class ClaudeCodeMissing(InstallCase):
 
     @unittest.skipIf(real_has("opencode"), "this machine has a real opencode in /opt/homebrew/bin or /usr/local/bin")
     def test_without_opencode_no_plugin_is_linked(self):
-        """Rules: R-INS-59"""
+        """Rules: R-INS-59, R-INS-106"""
         self.home()
         env = self.only_tools("gh", "acli", "claude", "osascript", "open")
         p = self.yes(env=env)
         self.assertNotIn("OpenCode plugin:", p.stdout)
         self.assertFalse(os.path.lexists(self.w.link))
+        self.assertIs(self.w.config_json()["opencode"], False)  # --yes, not found: off
 
 
 # --------------------------------------------------------------------------------------------- questions and config
@@ -783,7 +784,7 @@ PROMPTS = ["Working hours [09:00-17:00] ", "GitHub host [github.com] ",
            "The PR watcher watches your open pull requests on git.example.com and alerts you when they need attention.\n",
            "Turn on the PR watcher? [Y/n] ",
            "Let the tracker set your terminal tab titles from each session's title? [Y/n] ",
-           "Install the OpenCode plugin? [Y/n] ",
+           "Track OpenCode sessions? [Y/n] ",
            "The morning briefing makes one Opus call each business day at 04:00 on your Claude account.\n",
            "Turn on the morning briefing? [Y/n] ", "Turn on the standup recap? [Y/n] ", "Standup days [Mon,Tue,Thu] ",
            "Standup time [11:00] ", "Jira projects to group by epic, comma-separated, blank for none [] ",
@@ -803,7 +804,8 @@ class Questions(InstallCase):
         in_order(self, p.stdout, PROMPTS)
         self.assertNotIn("Keep your current settings", p.stdout)
         expected = [("gh_host", "git.example.com"), ("workday", "09:30-17:00"), ("pr_watch", True),
-                    ("tab_titles", False), ("briefing", True), ("standup_recap", True), ("digest_reminder", False),
+                    ("tab_titles", False), ("opencode", False), ("briefing", True), ("standup_recap", True),
+                    ("digest_reminder", False),
                     ("standup_jira_projects", ["ECHO", "ABC1"]), ("standup_days", [0, 2]), ("standup_time", "10:30"),
                     ("standup_recap_time", "10:15"), ("notification_sound", "")]
         self.assertEqual(read(w.config), jtext(dict(expected)))
@@ -818,6 +820,43 @@ class Questions(InstallCase):
         self.assertEqual(self.calls_argv("osascript"), [QUIET_OSA])
         self.assertIn("Jira CLI: logged in\n", p.stdout)
         self.assertIn("Notifications: working\n", p.stdout)
+
+    def answer_opencode(self, reply, env=None):
+        """Run the questions with every answer the default except the OpenCode one (recap off, to keep the list short)."""
+        answers = ["", "", "", "", reply, "", "n", "", "", "y"]
+        p = self.install("--no-launchd", stdin="\n".join(answers) + "\n", env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p
+
+    def test_the_opencode_question_defaults_to_yes_and_links_the_plugin_when_opencode_is_found(self):
+        """Rules: R-INS-28, R-INS-29, R-INS-106, R-INS-56"""
+        self.home()
+        p = self.answer_opencode("")
+        self.assertIn("Track OpenCode sessions? [Y/n] ", p.stdout)
+        self.assertNotIn("Install the OpenCode plugin?", p.stdout)
+        self.assertIs(self.w.config_json()["opencode"], True)
+        self.assertIn("OpenCode plugin: linked " + self.w.link + "\n", p.stdout)
+        self.assertTrue(os.path.islink(self.w.link))
+
+    @unittest.skipIf(real_has("opencode"), "this machine has a real opencode in /opt/homebrew/bin or /usr/local/bin")
+    def test_the_opencode_question_is_asked_with_a_no_default_when_opencode_is_not_found(self):
+        """Rules: R-INS-28, R-INS-29, R-INS-59, R-INS-106"""
+        self.home()
+        d = os.path.join(self.sb.root, "altbin")
+        os.makedirs(d)
+        for name in ("gh", "acli", "claude", "osascript", "open"):
+            os.symlink(FAKE, os.path.join(d, name))
+        env = {"PATH": d + os.pathsep + "/usr/bin:/bin"}
+        p = self.answer_opencode("", env=env)  # the default
+        self.assertIn("Track OpenCode sessions? [y/N] ", p.stdout)
+        self.assertIs(self.w.config_json()["opencode"], False)
+        self.assertNotIn("OpenCode plugin:", p.stdout)
+        self.assertFalse(os.path.lexists(self.w.link))
+        os.unlink(self.w.config)
+        p = self.answer_opencode("y", env=env)  # tracked, but there is no plugin to link
+        self.assertIs(self.w.config_json()["opencode"], True)
+        self.assertNotIn("OpenCode plugin:", p.stdout)
+        self.assertFalse(os.path.lexists(self.w.link))
 
     def test_answers_that_do_not_fit_are_refused_and_asked_again(self):
         """Rules: R-INS-29, R-INS-30, R-INS-31, R-INS-33, R-INS-37"""
@@ -1205,6 +1244,26 @@ class SkillsAndPlugin(InstallCase):
         self.assertIn("OpenCode plugin: linked " + w.link + "\n", p.stdout)
         self.assertTrue(os.path.isdir(other))
 
+    def test_a_kept_config_with_opencode_false_links_no_plugin_and_keeps_the_key(self):
+        """Rules: R-INS-106, R-INS-28, R-INS-59"""
+        self.home()
+        w = self.w
+        old = jtext({"opencode": False, "custom": 1})
+        write(w.config, old)
+        p = self.yes()
+        self.assertNotIn("OpenCode plugin:", p.stdout)
+        self.assertFalse(os.path.lexists(w.link))
+        self.assertEqual(w.config_json(), {"opencode": False, "custom": 1})
+
+    def test_a_kept_config_without_the_opencode_key_links_the_plugin_and_does_not_add_the_key(self):
+        """Rules: R-INS-106, R-INS-28, R-INS-56"""
+        self.home()
+        w = self.w
+        write(w.config, jtext({"custom": 1}))
+        p = self.yes()
+        self.assertIn("OpenCode plugin: linked " + w.link + "\n", p.stdout)
+        self.assertEqual(w.config_json(), {"custom": 1})
+
 
 # --------------------------------------------------------------------------------------------- launchd
 
@@ -1478,7 +1537,7 @@ class ManualSteps(InstallCase):
         self.assertIn("  - Briefing or standup recap is on but `claude` is not on your PATH\n", p.stdout)
         self.assertTrue(self.w.config_json()["briefing"])
         os.remove(self.w.config)
-        p = self.install("--no-launchd", env=env, stdin="\n".join([""] * 11 + ["", "", "", "", "y"]) + "\n")
+        p = self.install("--no-launchd", env=env, stdin="\n".join([""] * 12 + ["", "", "", "", "y"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("\nClaude CLI\nInstall Claude Code's CLI so `claude` is on your PATH.\nPress Enter when done. ",
                       p.stdout)

@@ -1925,6 +1925,69 @@ class OpenCode(InputsCase):
         self.eventually(lambda: self.health()["oc_reachable"])
         self.assertEqual(self.health()["oc_error"], "")
 
+    def test_an_unreachable_reason_is_logged_once_in_a_row_and_a_recovery_line_follows(self):
+        """Rules: R-SES-81, R-SES-126, R-SES-82"""
+        def down(text):
+            self.world(raw=[{"contains": ["/api/session"], "stdout": "", "stderr": text, "code": 1}])
+
+        def lines(text):
+            return self.sb.tracker_log().count(text)
+        self.one_page(self.session("ses_a"))
+        self.sb.start_tracker()
+        self.assertEqual(lines("OpenCode service reachable again"), 0)  # no failure was logged
+        down("down")
+        self.eventually(lambda: lines("OpenCode service unreachable: ") == 1)
+        self.sb.wait_polls(3)
+        self.assertEqual(lines("OpenCode service unreachable: "), 1)  # the same reason adds no line
+        down("other")
+        self.eventually(lambda: lines("OpenCode service unreachable: ") == 2)  # a different reason adds one
+        self.sb.wait_polls(3)
+        self.assertEqual(lines("OpenCode service unreachable: "), 2)
+        self.assertEqual(lines("reachable again"), 0)
+        self.one_page(self.session("ses_a"))
+        self.eventually(lambda: lines("OpenCode service reachable again") == 1)
+        self.sb.wait_polls(3)
+        self.assertEqual(lines("OpenCode service reachable again"), 1)  # once, not at every poll
+        down("other")  # the recovery ended the run, so the same reason is logged again
+        self.eventually(lambda: lines("OpenCode service unreachable: ") == 3)
+        self.assertEqual(lines("OpenCode service reachable again"), 1)
+
+    def test_with_the_opencode_setting_off_nothing_is_asked_logged_or_shown_and_sessions_stay_frozen(self):
+        """Rules: R-SES-127, R-STO-94"""
+        self.one_page(self.session("ses_a", idle=60), first={"ses_a": "Fix the widget loader"},
+                      assistant={"ses_a": [{"type": "text", "text": "Shall I?"}]})
+        self.sb.start_tracker()
+        before = (self.oc_row("ses_a"), read_text(os.path.join(self.session_dir("oc-ses_a"), "facts.json")))
+        self.assertIs(self.health()["oc_reachable"], True)
+        self.sb.write_config({"opencode": False})
+        self.eventually(lambda: self.health()["oc_reachable"] is None)
+        asked = len(self.paths())
+        self.sb.wait_polls(3)
+        self.assertEqual(len(self.paths()), asked)  # no `opencode` process is started
+        self.assertEqual(self.health()["oc_error"], "")
+        for name in ("state", "kind", "needs", "prompt", "title", "waiting_since", "lifecycle"):
+            self.assertEqual(self.oc_row("ses_a")[name], before[0][name], name)
+        self.assertEqual(read_text(os.path.join(self.session_dir("oc-ses_a"), "facts.json")), before[1])
+        write_atomic(os.path.join(self.session_dir("oc-ses_a"), "title.txt"), "New name\n")
+        self.eventually(lambda: self.oc_row("ses_a")["title"] == "New name")  # agent-written files are still read
+        self.assertEqual(self.sb.post("/api/session/oc-ses_a/park")[0], 200)  # buttons still answer
+        self.assertTrue(self.oc_row("ses_a")["parked"])
+        self.assertNotIn("OpenCode service", self.sb.tracker_log())  # no line, either way
+        self.sb.write_config({"opencode": True})  # back on: the next poll asks as usual
+        self.eventually(lambda: self.health()["oc_reachable"] is True)
+        self.assertGreater(len(self.paths()), asked)
+        self.assertNotIn("OpenCode service", self.sb.tracker_log())
+
+    def test_with_the_opencode_setting_off_from_the_start_no_request_is_ever_made(self):
+        """Rules: R-SES-127, R-STO-94"""
+        self.sb.write_config({"opencode": False})
+        self.one_page(self.session("ses_a"))
+        self.sb.start_tracker()
+        self.sb.wait_polls(3)
+        self.assertEqual(self.paths(), [])
+        self.assertEqual((self.health()["oc_reachable"], self.health()["oc_error"]), (None, ""))
+        self.assertEqual(self.sb.api_state()["sessions"], [])
+
 
 DRIVER = r"""
 import { readFileSync } from "node:fs"

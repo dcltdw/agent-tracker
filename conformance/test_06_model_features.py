@@ -1527,14 +1527,14 @@ class StandupInput(ModelCase):
 class EpicLookup(ModelCase):
     """The ticket-to-epic lookup, seen through `bin/standup --show-input` (one work-log bullet per ticket key)."""
 
-    def ask(self, *keys, projects=("ECHO",), cache=None, **cfg):
+    def ask(self, *keys, projects=("ECHO",), cache=None, timeout=None, **cfg):
         """Run the preview over a log with one bullet per key; return (result, {key: epic name or ''}, acli calls)."""
         self.write_log(mon(*[("%02d:%02d" % (11 + (i + 1) // 60, (i + 1) % 60), "Work (%s): done." % k)
                              for i, k in enumerate(keys)]))
         self.cfg(standup_jira_projects=list(projects), **cfg)
         if cache is not None:
             write_atomic(os.path.join(self.sb.state, "epics.json"), json.dumps(cache) if not isinstance(cache, str) else cache)
-        r = self.bin("standup", "--show-input")
+        r = self.bin("standup", "--show-input", timeout=timeout or 30)
         self.assertEqual(r.returncode, 0, r.stderr)
         found, heading = {}, None
         for line in r.stdout.split("\n"):
@@ -1761,18 +1761,19 @@ class EpicLookup(ModelCase):
 
     def test_a_lookup_makes_at_most_80_calls(self):
         """Rules: R-MOD-40"""
+        # timeout=90: 80 fake `acli` calls take ~27 s of waiting on child processes, which times out the default 30 s under load
         self.acli_answers({}, default=issue("X"))
-        r, found, calls = self.ask(*["ECHO-%d" % n for n in range(1, 81)])
+        r, found, calls = self.ask(*["ECHO-%d" % n for n in range(1, 81)], timeout=90)
         self.assertEqual((len(calls), "NOTE:" in r.stdout, r.stderr), (80, False, ""))
         self.sb.reset_calls("acli")
-        r, found, calls = self.ask(*["ECHO-%d" % n for n in range(1, 86)])
+        r, found, calls = self.ask(*["ECHO-%d" % n for n in range(1, 86)], timeout=90)
         self.assertEqual(calls, ["ECHO-%d" % n for n in range(1, 81)])
         self.assertIn("NOTE: the epic lookup was incomplete (stopped after 80 Jira lookups)", r.stdout)
         self.assertEqual(r.stderr, "")  # only a key that failed is printed on standard error
         # answers from the cache cost nothing
         self.sb.reset_calls("acli")
         cache = {"ECHO-%d" % n: {"at": self.age(5), "epic": "ECHO-90", "name": "kept"} for n in range(1, 11)}
-        r, found, calls = self.ask(*["ECHO-%d" % n for n in range(1, 91)], cache=cache)
+        r, found, calls = self.ask(*["ECHO-%d" % n for n in range(1, 91)], cache=cache, timeout=90)
         self.assertEqual(calls, ["ECHO-%d" % n for n in range(11, 91)])
         self.assertNotIn("NOTE:", r.stdout)
 

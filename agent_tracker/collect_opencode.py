@@ -291,11 +291,25 @@ def _forget_archived(ctx, keys_):
             write_json(archive.archived_path(ctx.state_dir), noted)
 
 
+def _frozen(state_dir, tracked):
+    """Stale observations of the tracked sessions: their facts as they were, title and summary re-read (R-ENG-102)."""
+    frozen = {}
+    for key in tracked:
+        obs = observe(state_dir, key)
+        if obs is not None:
+            obs.stale = True
+            frozen[key] = obs
+    return frozen
+
+
 def collect(ctx):
     """The collector for the engine's collect phase: a Collection for harness `oc`. `info` carries `oc_reachable` and
-    `oc_error`. An unreachable service yields stale observations (see the module docstring)."""
+    `oc_error`. An unreachable service yields stale observations (see the module docstring); so does the `opencode`
+    setting being off (R-SES-127), with no request, no log line and `oc_reachable` None."""
     state_dir = ctx.state_dir
     tracked = _tracked(state_dir)
+    if not ctx.config.opencode:
+        return Collection(observations=_frozen(state_dir, tracked), info={"oc_reachable": None, "oc_error": ""})
     with ctx.tracker.lock:
         archived = archive.read_archived(state_dir)
     try:
@@ -307,14 +321,13 @@ def collect(ctx):
     else:
         reason = None
     if reason is not None:
-        log("OpenCode service unreachable: %s" % reason)
-        frozen = {}
-        for key in tracked:
-            obs = observe(state_dir, key)
-            if obs is not None:
-                obs.stale = True
-                frozen[key] = obs
-        return Collection(observations=frozen, info={"oc_reachable": False, "oc_error": reason})
+        if reason != getattr(ctx.tracker, "oc_logged_reason", None):       # once per distinct reason in a row (R-SES-81)
+            ctx.tracker.oc_logged_reason = reason
+            log("OpenCode service unreachable: %s" % reason)
+        return Collection(observations=_frozen(state_dir, tracked), info={"oc_reachable": False, "oc_error": reason})
+    if getattr(ctx.tracker, "oc_logged_reason", None) is not None:       # R-SES-126
+        ctx.tracker.oc_logged_reason = None
+        log("OpenCode service reachable again")
     built = _build(state_dir, used, active, forms, perms)             # a wrong shape here abandons the poll
     observations, fresh = {}, []
     with ctx.tracker.lock:        # a button (delete) cannot archive a session between the check and the write

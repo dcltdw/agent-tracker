@@ -165,6 +165,7 @@ class Config(NamedTuple):
     pr_repos_last: Tuple[str, ...] = ()    # as written; compare with a PR's repo without regard to case (R-STO-59)
     digest_reminder: bool = True
     tab_titles: bool = True
+    opencode: bool = True
     briefing: bool = True
     briefing_time: TimeOfDay = TimeOfDay(4, 0)
     briefing_model: str = "claude-opus-5-5"
@@ -182,7 +183,7 @@ class Config(NamedTuple):
     release_notes: Tuple[str, ...] = ()    # repos with a "Not yet in prod" card, in order, once each
 
 
-_BOOLS = ("federal_holidays", "hourly_reminders", "pr_watch", "digest_reminder", "tab_titles", "briefing",
+_BOOLS = ("federal_holidays", "hourly_reminders", "pr_watch", "digest_reminder", "tab_titles", "opencode", "briefing",
           "standup_recap")
 _NUMBERS = ("port", "poll_seconds", "reminder_business_hours", "orphan_business_hours", "done_retention_hours",
             "backfill_days", "background_wait_minutes", "approval_ci_wait_minutes", "gh_poll_seconds",

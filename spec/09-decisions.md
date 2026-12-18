@@ -68,3 +68,5 @@ Each entry: the rule, the decision, why.
 **Only `claude` and `acli` have a path key in `config.json` (R-INS-74).** `gh` has no path key: it is found through the `PATH` the launchd plist sets (R-INS-61), and the installer only checks that it is logged in.
 
 **Test mode exists in the product (R-STO-71 to R-STO-80).** The suite drives the real processes as black boxes, so time and the outside world must be fakeable without changing what the code does: `AGENT_TRACKER_TEST_DIR` gives a clock file, a fake `osascript`, plain-file ttys and a poll counter. Unset, nothing changes. Every rebuild supports it, because the conformance suite cannot test business-hour or reminder behaviour in real time.
+
+**The `opencode` setting stops the collector entirely (R-STO-94, R-SES-127, R-SES-81).** Most users of a machine without OpenCode, or with it closed, got an `OpenCode service unreachable` line every 5 seconds; the failure is now logged once per reason (with a recovery line), and the setting (asked at install) switches the collector off so no `opencode` process is started and nothing is logged or shown.

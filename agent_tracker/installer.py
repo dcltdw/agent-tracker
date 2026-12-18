@@ -130,6 +130,7 @@ def settings_step(ctx):
     keep = bool(existing_obj) and (ctx.yes or ask_yes_no("Keep your current settings and skip the questions?"))
     plugin = True
     if keep:
+        plugin = existing_obj.get("opencode") is not False         # R-INS-106
         ctx.cfg = dict(existing_obj)
         say("Settings: kept " + ctx.config_path)
         if ctx.port is not None:
@@ -137,7 +138,8 @@ def settings_step(ctx):
         ctx.save_config(announce=True)
         return plugin
     if ctx.yes:
-        answers, asked = questions.default_config_values(existing_obj), False
+        opencode_found = files.find_tool("opencode") is not None
+        answers, asked = questions.default_config_values(existing_obj, opencode_found), False
     else:
         answers, plugin = questions.ask_all(existing_obj, files.find_tool("opencode") is not None)
         asked = True

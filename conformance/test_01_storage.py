@@ -2072,6 +2072,31 @@ class GhConfig(StoreCase):
         self.eventually(lambda: len(self.gh_calls()) == 4)
 
 
+class OpenCodeSetting(StoreCase):
+    def health(self, cfg, drop=()):
+        self.sb.write_config(cfg)
+        self.drop_keys(*drop)
+        self.sb.start_tracker()
+        self.sb.wait_polls(2)
+        return self.snapshot()["health"]
+
+    def test_opencode_defaults_to_on(self):
+        """Rules: R-STO-94"""
+        self.assertIsNotNone(self.health({}, drop=("opencode",))["oc_reachable"])
+
+    def test_a_non_boolean_opencode_keeps_the_collector_on(self):
+        """Rules: R-STO-94, R-STO-39"""
+        self.assertIsNotNone(self.health({"opencode": 0})["oc_reachable"])
+
+    def test_opencode_false_turns_the_collector_off_and_a_change_is_read_at_the_next_poll(self):
+        """Rules: R-STO-94, R-STO-40"""
+        h = self.health({"opencode": False})
+        self.assertEqual((h["oc_reachable"], h["oc_error"]), (None, ""))
+        self.sb.write_config({"opencode": True})
+        self.sb.wait_polls(2)
+        self.assertIsNotNone(self.snapshot()["health"]["oc_reachable"])
+
+
 class TabTitleConfig(StoreCase):
     def tab_session(self, cfg, tty="ttys003", drop=()):
         self.sb.write_config(cfg)

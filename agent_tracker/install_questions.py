@@ -89,10 +89,11 @@ def ask_sound(existing, names):
     return ask_text("Notification sound", default or "none", parse)
 
 
-def default_config_values(existing):
-    """What `--yes` stores when nothing is kept (R-INS-27, R-INS-34)."""
+def default_config_values(existing, opencode_found):
+    """What `--yes` stores when nothing is kept (R-INS-27, R-INS-34): `opencode` is on when OpenCode is found."""
     names = list_sound_names()
-    return {"workday": DEFAULT_WORKDAY, "pr_watch": True, "tab_titles": True, "briefing": True,
+    return {"workday": DEFAULT_WORKDAY, "pr_watch": True, "tab_titles": True, "opencode": opencode_found,
+            "briefing": True,
             "standup_recap": True, "digest_reminder": True, "standup_jira_projects": [],
             "standup_days": parse_days(DEFAULT_DAYS), "standup_time": DEFAULT_TIME,
             "notification_sound": default_sound(existing, names)}
@@ -108,9 +109,7 @@ def ask_all(existing, opencode_found):
     say("The PR watcher watches your open pull requests on %s and alerts you when they need attention." % a["gh_host"])
     a["pr_watch"] = ask_yes_no("Turn on the PR watcher?")
     a["tab_titles"] = ask_yes_no("Let the tracker set your terminal tab titles from each session's title?")
-    plugin = True
-    if opencode_found:
-        plugin = ask_yes_no("Install the OpenCode plugin?")
+    a["opencode"] = ask_yes_no("Track OpenCode sessions?", default=opencode_found)
     say("The morning briefing makes one Opus call each business day at 04:00 on your Claude account.")
     a["briefing"] = ask_yes_no("Turn on the morning briefing?")
     a["standup_recap"] = ask_yes_no("Turn on the standup recap?")
@@ -123,13 +122,14 @@ def ask_all(existing, opencode_found):
         a["standup_jira_projects"] = []
     a["digest_reminder"] = ask_yes_no("Remind you each month to write the work-log digest?")
     a["notification_sound"] = ask_sound(existing, list_sound_names())
-    return a, plugin
+    return a, a["opencode"] and opencode_found
 
 
 def build_config(existing, answers, asked, port):
     """R-INS-34: the new config from the existing one and the answers; new keys follow the existing ones in this order."""
     cfg = dict(existing)
-    order = ["gh_host", "workday", "pr_watch", "tab_titles", "briefing", "standup_recap", "digest_reminder",
+    order = ["gh_host", "workday", "pr_watch", "tab_titles", "opencode", "briefing", "standup_recap",
+             "digest_reminder",
              "standup_jira_projects"]
     for key in order:
         if key in answers and (key != "gh_host" or asked):

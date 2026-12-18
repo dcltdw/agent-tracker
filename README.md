@@ -68,6 +68,10 @@ Settings live in `~/.agent-tracker/states/config.json` and are re-read at the st
 an edit takes effect within a poll interval. The exception is `port`, which needs a restart of the
 tracker. Every setting, its default and its meaning is in the settings table of `spec/01-storage.md`.
 
+To stop the tracker looking for OpenCode sessions (for example when OpenCode is not installed), set
+`"opencode": false`; the installer asks `Track OpenCode sessions?`. With it off, no `opencode` process
+is started, nothing about OpenCode is logged or shown, and OpenCode sessions already listed stay as they were.
+
 ## Use
 
 Open the dashboard in a browser at `http://127.0.0.1:<port>/` (the port you chose at install).

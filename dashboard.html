@@ -598,7 +598,7 @@ function buildAlerts(snap) {
   const messages = [];
   const last = snap.health.last_poll;
   if (!last || snap.now - last > 30) messages.push("Tracker is not polling (last poll " + duration(snap.now - (last || 0)) + " ago).");
-  if (!snap.health.oc_reachable) {
+  if (snap.health.oc_reachable === false) {
     messages.push("OpenCode service unreachable: " + (snap.health.oc_error || "unknown") + ". OpenCode state is frozen.");
   }
   for (const d of snap.digest) messages.push("Monthly digest due for " + d.label + ". Run: " + d.command);

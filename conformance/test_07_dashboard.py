@@ -1262,7 +1262,7 @@ class DrawnVariants(BrowserCase):
         self.assertEqual(self.one("#pr-banner .pr-title"), evil)
 
     def test_the_tracker_problem_banners_come_in_order_and_with_their_own_thresholds(self):
-        """Rules: R-DSH-66, R-DSH-38, R-DSH-46"""
+        """Rules: R-DSH-66, R-DSH-133, R-DSH-38, R-DSH-46"""
         digests = [{"month": "2026-01", "label": "January 2026", "command": "~/a/worklog-digest 2026-01"},
                    {"month": "2026-02", "label": "February 2026", "command": "~/a/worklog-digest 2026-02"}]
 
@@ -1278,6 +1278,7 @@ class DrawnVariants(BrowserCase):
                          ["banner|OpenCode service unreachable: exit 1: boom. OpenCode state is frozen."])
         self.assertEqual(alerts(oc_reachable=False, oc_error=""),
                          ["banner|OpenCode service unreachable: unknown. OpenCode state is frozen."])
+        self.assertEqual(alerts(oc_reachable=None), [])  # R-DSH-133: null (the setting is off) shows nothing
         self.assertEqual(alerts(last_poll=NOW - 90, oc_reachable=False, oc_error="x", digest=digests),
                          ["banner|Tracker is not polling (last poll 1m ago).",
                           "banner|OpenCode service unreachable: x. OpenCode state is frozen.",
