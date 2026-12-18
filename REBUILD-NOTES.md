@@ -2,10 +2,9 @@
 
 ## Progress
 
-- Stages done: 1–5 (Tasks 1–13: storage, session inputs, engine, work log + digest, PR watcher).
-- Current stage: 6 (model features). Next task: 14 (model call + morning briefing).
-- Remaining failures before stage 6: test_01 tests reading `bin/standup`/`bin/briefing`, test_04
-  "Pick up here" tests (need the briefing), one test_04 dashboard test (stage 7).
+- Stages done: 1–6 (Tasks 1–16). Checkpoint: test_00–06, 854 tests, all pass except two that need
+  later stages (`install.sh`, `dashboard.html`). `check_traceability.py` passes.
+- Current stage: 7 (dashboard). Next task: 17 (routes, background picture, snapshot shape).
 - SDD ledger (git-ignored, the detailed record): `.superpowers/sdd/README/progress.md`.
 
 ## Deviations from the spec
