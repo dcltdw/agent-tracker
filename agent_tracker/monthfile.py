@@ -22,6 +22,11 @@ _DAY_HEADING = re.compile(r"## (\d{4}-\d\d-\d\d)(?!\w)")           # Unicode dig
 _TIMED_BULLET = re.compile(r"- (\d\d):(\d\d)(?!\w)")                # R-LOG-10
 
 
+def timed_bullet(line):
+    """The match of a timed bullet (R-LOG-10) at the start of `line`, or None."""
+    return _TIMED_BULLET.match(line)
+
+
 def tidy(text):
     """Whitespace runs become one space and the edges are trimmed (R-LOG-07: what `str.split()` calls whitespace)."""
     return " ".join(text.split())

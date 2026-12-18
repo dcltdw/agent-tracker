@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Preview of the morning briefing: `briefing --show-input` prints the model's input, `--dry-run` makes one attempt."""
+import os
+import sys
+
+APP_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if APP_ROOT not in sys.path:
+    sys.path.insert(0, APP_ROOT)
+
+from agent_tracker.briefing_preview import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
