@@ -1,27 +1,16 @@
 #!/usr/bin/env python3
 """Agents report to the tracker with this command: title, summary, log, record, done and release-note."""
-# --- launcher: the ONLY code in this project that must stay valid for any Python 3 (it runs before the 3.15 check) ---
 import os
 import sys
 
-if sys.version_info < (3, 15):
-    import subprocess
-
-    # Candidate list: keep in step with find_python in pick-python.sh.
-    for _py in (os.environ.get("AGENT_TRACKER_PYTHON", ""), "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3",
-                "/opt/homebrew/bin/python3.15", "/usr/local/bin/python3.15"):
-        if _py and os.access(_py, os.X_OK) and subprocess.call(
-                [_py, "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 15) else 1)"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-            os.execv(_py, [_py] + sys.argv)  # same script path and arguments; environment and stdio unchanged
-    sys.stderr.write("agent-tracker needs Python 3.15 or newer (found %d.%d); install one (brew install python@3.15) "
-                     "or set AGENT_TRACKER_PYTHON\n" % sys.version_info[:2])
-    sys.exit(1)
-# --- end launcher ---
-
+# Runs under whatever Python started the script (maybe 3.9): only 3.9-safe code until ensure_python() returns.
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if APP_ROOT not in sys.path:
     sys.path.insert(0, APP_ROOT)
+
+from agent_tracker import launch  # noqa: E402
+
+launch.ensure_python()
 
 from agent_tracker.agentstate import main  # noqa: E402
 
