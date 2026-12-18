@@ -5,3 +5,4 @@ local.json
 local-banned.txt
 .DS_Store
 dist/
+REBUILD-PROMPT.md
