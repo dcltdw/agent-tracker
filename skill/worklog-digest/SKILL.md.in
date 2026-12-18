@@ -1,0 +1,97 @@
+---
+name: worklog-digest
+description: >-
+  Use when asked to write the monthly work-log digest (e.g. by @DIGEST_BIN@ or the agent tracker's "Monthly digest due" banner) or the annual summary for the user's annual review: reads the published session records and work log, checks them against merged PRs and closed tickets, and writes @WORKLOG@/digests/.
+---
+
+# Work-log digest
+
+Turns the user's raw work log into review material, in two layers:
+
+| Mode | Reads | Writes |
+|---|---|---|
+| Monthly (`… monthly digest for YYYY-MM`) | `@WORKLOG@/records/YYYY-MM/*.md`, `@WORKLOG@/YYYY-MM.md`, merged PRs, finished tickets | `@WORKLOG@/digests/YYYY-MM.md` |
+| Annual (`… annual summary for YYYY`) | `@WORKLOG@/digests/YYYY-MM.md` for that year | `@WORKLOG@/digests/YYYY-annual.md` |
+
+**Read-only on everything except your one output file.** The tracker is the only writer of the
+monthly logs and `records/`. Never edit them, even to fix a typo.
+
+## Rules for both modes
+
+- **No person's name except the user's,** even though records may name colleagues. Point at the ticket
+  or team instead. These outputs feed a review document that others read.
+- **Impact over activity.** Lead with what changed for users, the team or the system. "Opened PR"
+  and "updated status page" aren't accomplishments; what the PR delivered is.
+- **Credit the user's judgment explicitly:** decisions they made, directions they set, problems they caught.
+  Agents did much of the typing, so this is the evidence that matters.
+- **Facts come from sources.** Every number and claim traces to a record, a log line, a PR or a
+  ticket. Don't estimate impact. If something material can't be verified, put it in a closing
+  "Unverified" line.
+- No secrets or tokens.
+
+## Monthly procedure
+
+1. If `digests/YYYY-MM.md` already exists, ask the user whether to overwrite it. Stop until they answer.
+2. Read every file in `records/YYYY-MM/` and the whole `YYYY-MM.md`. Skip `### Pick up here` blocks
+   in the monthly log: they're morning plans, not accomplishments. Then gather ground truth:
+   - Merged PRs:
+     `GH_HOST=@GH_HOST@ gh search prs --author=@me --merged-at=YYYY-MM-01..YYYY-MM-<last day> --json repository,number,title,url,closedAt --limit 200`
+   - Tickets finished that month: use your Jira tooling with JQL
+     `assignee = currentUser() AND resolved >= "YYYY-MM-01" AND resolved < "<next month>-01"`.
+     If finished work waits in a status before it's resolved (e.g. `QA`, until a pre-release check),
+     those tickets have no resolution yet, so also run
+     `assignee = currentUser() AND status CHANGED TO "QA" DURING ("YYYY-MM-01", "<next month>-01")`
+     with that status's name, and count each ticket once.
+3. Group the work into **themes**: an epic, a project, or a ticket family. Records and log titles
+   that share a ticket key belong together, even across many sessions. Use a ticket's parent epic
+   when a record's tickets don't make the theme obvious.
+4. Write `digests/YYYY-MM.md`, at most ~900 words:
+
+   ```markdown
+   # Work digest: <Month YYYY>
+
+   **In one line:** <the month's main outcome>
+
+   ## Themes
+   ### <Theme name> (<EPIC or ticket keys>)
+   <≤ 120 words: problem and why it mattered; what the user decided or steered; outcome with evidence
+   (PR numbers, ticket keys); impact with numbers where the sources give them.>
+
+   ## Smaller items
+   - <one line each: normal-weight records and findings that fit no theme>
+
+   ## Numbers
+   - PRs merged: N (repos: …) · Tickets finished: N
+
+   ## Gaps
+   - <merged PRs or finished tickets with no record or log line: key/number and title, one line each>
+
+   Unverified: <only if something material is>.
+   ```
+
+5. Log it with the `agent-state` skill:
+   `Wrote the <Month YYYY> work-log digest (@WORKLOG@/digests/YYYY-MM.md).` The tracker's
+   banner clears on its next poll.
+
+## Annual procedure
+
+1. List `digests/YYYY-*.md`. If any month from January to the current month (or December, for a
+   past year) has a monthly log (`@WORKLOG@/YYYY-MM.md`) but no digest, tell the user which
+   ones. Ask whether to run those digests first or go ahead without them. Stop until they answer.
+2. Read the monthly digests. Use the session records only to check or sharpen a claim.
+3. Write `digests/YYYY-annual.md`. **This is the terse layer:**
+
+   ```markdown
+   # Year in review: YYYY
+
+   <2–3 paragraphs, ≤ 300 words in total: the biggest outcomes and their impact, the judgment and
+   leadership the user showed, and how their way of working changed (e.g. building the agent tooling).>
+
+   ## Highlights
+   - <≤ 8 bullets: outcome, impact, evidence (PR/ticket), month>
+
+   ## By month
+   - <Month>: <one line>
+   ```
+
+4. Log it with the `agent-state` skill.

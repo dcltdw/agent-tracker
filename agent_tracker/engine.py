@@ -18,7 +18,7 @@ facts they had and are not stepped (R-ENG-86, R-ENG-103).
 """
 import os
 
-from . import alerts, archive, collect_claude, collect_opencode, commands, handoff, lifecycle, notify, rows, tabs, worklog
+from . import alerts, archive, collect_claude, collect_opencode, commands, digest, handoff, lifecycle, notify, rows, tabs, worklog
 from .fsutil import read_json, write_json
 from .memory import Memory
 from .session import Session
@@ -88,6 +88,7 @@ class Engine:
         self.tabs = tabs.Tabs(self)      # terminal tab labels: its own poll hooks (tabs.py)
         commands.register(self)
         worklog.register(self)           # the work-log writer attaches before the first poll (worklog.py)
+        digest.register(tracker)         # the monthly digest reminder (digest.py); its act runs after notify's
 
     # -- extension points
     def add_collector(self, name, fn):

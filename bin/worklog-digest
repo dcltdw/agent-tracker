@@ -1,0 +1,29 @@
+#!/bin/bash
+# Starts a Claude Code session that writes the monthly digest (or the annual summary) from the work log.
+# Usage: worklog-digest [YYYY-MM | year YYYY]        (R-LOG-48 to R-LOG-52, R-LOG-63)
+set -u
+
+arg="${1-}"
+if [[ $arg == year ]]; then
+    y="${2-}"
+    if [[ $y != [0-9][0-9][0-9][0-9] ]]; then
+        echo "usage: worklog-digest year YYYY" >&2
+        exit 2
+    fi
+    prompt="Use the worklog-digest skill to write the annual summary for $y."
+else
+    if [[ -z $arg ]]; then
+        arg=$(date -v1d -v-1m +%Y-%m)       # BSD date (macOS): the month before this one (R-LOG-51)
+    fi
+    case $arg in
+        [0-9][0-9][0-9][0-9]-0[1-9] | [0-9][0-9][0-9][0-9]-1[0-2]) ;;
+        *)
+            echo "usage: worklog-digest [YYYY-MM | year YYYY]" >&2
+            exit 2
+            ;;
+    esac
+    prompt="Use the worklog-digest skill to write the monthly digest for $arg."
+fi
+
+cd "$HOME" || exit 1
+exec claude --model claude-opus-5-5 "$prompt"

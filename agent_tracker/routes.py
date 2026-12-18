@@ -1,5 +1,5 @@
 """The routes of this stage: GET /api/health (R-STO-07 to R-STO-09) and GET /api/state (the published snapshot)."""
-from .server import json_response
+from .server import error_response, json_response
 
 
 def register_core_routes(router):
@@ -13,4 +13,8 @@ def _health(req):
 
 
 def _state(req):
-    return json_response(200, req.tracker.request_snapshot())
+    try:
+        snapshot = req.tracker.request_snapshot()
+    except Exception as exc:        # a finaliser that cannot make its member, e.g. a digest month that does not exist (R-LOG-46)
+        return error_response(500, "snapshot failed: %s" % (exc,))
+    return json_response(200, snapshot)
