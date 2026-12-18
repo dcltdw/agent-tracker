@@ -77,6 +77,9 @@ is started, nothing about OpenCode is logged or shown, and OpenCode sessions alr
 Open the dashboard in a browser at `http://127.0.0.1:<port>/` (the port you chose at install).
 Sessions appear as soon as Claude Code or OpenCode starts one.
 
+The installer asks for an optional background picture and copies it into the app folder. To change it,
+re-run the installer or replace `background.<ext>` in `~/.agent-tracker/app` (it shows at the next page load).
+
 Helper commands live in `~/.agent-tracker/app/bin`:
 
 - `briefing` and `standup` preview the morning briefing and the standup recap

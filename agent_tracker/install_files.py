@@ -143,14 +143,21 @@ def restore_app(app, previous):
         os.rename(previous, app)
 
 
-def carry_background(app, previous):
-    """R-INS-21 to R-INS-23, then delete `app.prev`."""
-    if not any(os.path.lexists(os.path.join(app, n)) for n in BACKGROUNDS):
-        for name in BACKGROUNDS:
-            old = os.path.join(previous, name)
-            if os.path.exists(old):
-                shutil.copyfile(old, os.path.join(app, name))      # follows a link: the copy is a regular file
-                break
+def picture_in(folder):
+    """R-INS-107: the first of the five names that is a file (a link to a file counts) in `folder`, else None.
+    The one test the background question and the carry-over (R-INS-21, R-INS-23) share."""
+    for name in BACKGROUNDS:
+        if os.path.isfile(os.path.join(folder, name)):
+            return name
+    return None
+
+
+def carry_background(app, previous, carry=True):
+    """R-INS-21 to R-INS-23 (`carry` false: R-INS-108, the picture was removed), then delete `app.prev`."""
+    if carry and picture_in(app) is None:
+        name = picture_in(previous)
+        if name:
+            shutil.copyfile(os.path.join(previous, name), os.path.join(app, name))   # a link: copied as a file
     shutil.rmtree(previous, ignore_errors=True)
 
 

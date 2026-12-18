@@ -32,6 +32,7 @@ class Context:
         self.saved = None            # the config as last written or read, to tell whether a save changes it
         self.backed_up = False
         self.hooks_installed = False
+        self.drop_previous_background = False     # R-INS-108: the previous app's picture is not carried over
 
     @property
     def interactive(self):

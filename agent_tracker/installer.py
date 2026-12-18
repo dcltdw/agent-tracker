@@ -8,6 +8,7 @@ import sys
 from . import install_files as files
 from . import install_questions as questions
 from .fsutil import write_atomic
+from .install_background import ask_background
 from .install_ctx import Context, read_config_object
 from .install_launchd import config_port, install_agent
 from .install_selftest import run_self_test
@@ -122,7 +123,7 @@ def prepare_app(ctx, args, source):
     return previous
 
 
-def settings_step(ctx):
+def settings_step(ctx, previous=None):
     """Questions and `config.json` (R-INS-26 to R-INS-38)."""
     existing = read_config_object(ctx.config_path)
     ctx.saved = existing
@@ -136,6 +137,7 @@ def settings_step(ctx):
         if ctx.port is not None:
             ctx.cfg["port"] = ctx.port
         ctx.save_config(announce=True)
+        ask_background(ctx, previous)          # R-INS-108: a file, not a setting, so asked after a kept config too
         return plugin
     if ctx.yes:
         opencode_found = files.find_tool("opencode") is not None
@@ -143,6 +145,7 @@ def settings_step(ctx):
     else:
         answers, plugin = questions.ask_all(existing_obj, files.find_tool("opencode") is not None)
         asked = True
+        ask_background(ctx, previous)
     answers.setdefault("standup_jira_projects", [])
     ctx.cfg = questions.build_config(existing_obj, answers, asked, ctx.port)
     ctx.save_config(announce=True)
@@ -178,7 +181,7 @@ def install(args, source):
     line = files.install_sound(ctx.app)
     if line:
         say(line)
-    plugin = settings_step(ctx)
+    plugin = settings_step(ctx, previous)
     hooks_step(ctx)
     skills_step(ctx)
     plugin_step(ctx, plugin)
@@ -189,7 +192,7 @@ def install(args, source):
         say(line)
         ctx.note(note)
     if previous:
-        files.carry_background(ctx.app, previous)
+        files.carry_background(ctx.app, previous, not ctx.drop_previous_background)
     manual_steps(ctx)
     summary(ctx)
     return 0

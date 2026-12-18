@@ -715,6 +715,256 @@ class Background(InstallCase):
         self.assertFalse(os.path.exists(os.path.join(self.w.app, "background.png")))
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"png-body"
+JPG = b"\xff\xd8\xff\xe0" + b"jpeg-body"
+GIF = b"GIF89a" + b"gif-body"
+WEBP = b"RIFF\x04\x00\x00\x00WEBPVP8 "
+BG_PROMPT = "Background image for the dashboard (a PNG, JPEG, WebP or GIF file; blank for none) [] "
+BG_KEEP_PROMPT = "Background image (a path to change it, none to remove it, blank to keep it) [keep] "
+# every answer up to and including the sound one, the recap and so the standup follow-ups being off
+BG_FRONT = ["", "", "", "", "", "", "n", "", ""]
+
+
+class BackgroundQuestion(InstallCase):
+    def picture(self, name, data):
+        path = os.path.join(self.sb.root, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def ensure_home(self):
+        if not getattr(self, "homed", False):
+            self.homed = True
+            self.home()
+
+    def fresh(self, *bg, **kw):
+        """A first install answering the questions with defaults and then the given background answers."""
+        self.ensure_home()
+        p = self.install("--no-launchd", stdin="\n".join(BG_FRONT + list(bg) + ["y"]) + "\n", **kw)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p
+
+    def backgrounds(self):
+        return sorted(n for n in os.listdir(self.w.app) if n.startswith("background."))
+
+    def upgrade(self, before, *bg):
+        """Install with --yes from src1, run `before(app)`, then install from src2 answering keep, then `bg`."""
+        self.ensure_home()
+        self.yes(src=self.src("src1"))
+        before(self.w.app)
+        answers = [""] + list(bg) + [""] * 10
+        p = self.install("--no-launchd", src=self.src("src2"), stdin="\n".join(answers) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p
+
+    def old_picture(self, name="background.jpg", data=b"old-jpg"):
+        def before(app):
+            with open(os.path.join(app, name), "wb") as f:
+                f.write(data)
+        return before
+
+    def test_it_is_asked_last_with_the_no_picture_wording_and_a_blank_answer_adds_none(self):
+        """Rules: R-INS-107, R-INS-108"""
+        p = self.fresh("")
+        in_order(self, p.stdout, ["Notification sound [", BG_PROMPT, "Settings: wrote "])
+        self.assertNotIn("is installed.", p.stdout)
+        self.assertEqual(self.backgrounds(), [])
+        self.assertNotIn("Background image:", p.stdout)
+        self.assertNotIn("background", json.dumps(self.w.config_json()))
+
+    def test_none_with_no_picture_is_the_same_as_blank(self):
+        """Rules: R-INS-108"""
+        p = self.fresh("NONE")
+        self.assertEqual(self.backgrounds(), [])
+        self.assertNotIn("Background image:", p.stdout)
+
+    def test_a_png_path_is_copied_as_a_regular_file(self):
+        """Rules: R-INS-109, R-INS-110"""
+        src = self.picture("pic.png", PNG)
+        p = self.fresh(src)
+        dest = os.path.join(self.w.app, "background.png")
+        self.assertIn("Background image: copied pic.png to %s\n" % dest, p.stdout)
+        self.assertEqual(self.backgrounds(), ["background.png"])
+        self.assertFalse(os.path.islink(dest))
+        self.assertEqual(read_bytes(dest), PNG)
+
+    def test_the_format_comes_from_the_first_bytes_not_the_file_name(self):
+        """Rules: R-INS-109, R-INS-110"""
+        cases = [("x.png", JPG, "background.jpg"), ("y.txt", GIF, "background.gif"), ("z.jpg", WEBP, "background.webp"),
+                 ("w.gif", b"GIF87a!", "background.gif")]
+        for name, data, expected in cases:
+            with self.subTest(expected=expected, name=name):
+                if os.path.isdir(self.w.th):
+                    shutil.rmtree(self.w.th)
+                self.fresh(self.picture(name, data))
+                self.assertEqual(self.backgrounds(), [expected])
+                self.assertEqual(read_bytes(os.path.join(self.w.app, expected)), data)
+
+    def test_a_tilde_and_a_relative_path_are_resolved(self):
+        """Rules: R-INS-109"""
+        in_home = os.path.join(self.sb.home, "mine.png")
+        with open(in_home, "wb") as f:
+            f.write(PNG)
+        p = self.fresh("~/mine.png")
+        self.assertIn("Background image: copied mine.png to ", p.stdout)
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.png")), PNG)
+        shutil.rmtree(self.w.th)
+        self.picture("rel.gif", GIF)             # the installer runs with the sandbox root as its current directory
+        p = self.fresh("rel.gif")
+        self.assertIn("Background image: copied rel.gif to ", p.stdout)
+        self.assertEqual(self.backgrounds(), ["background.gif"])
+
+    def test_answers_that_are_not_usable_pictures_are_refused_and_asked_again(self):
+        """Rules: R-INS-109, R-INS-30"""
+        missing = os.path.join(self.sb.root, "nowhere.png")
+        folder = os.path.join(self.sb.root, "afolder")
+        os.makedirs(folder)
+        text = self.picture("notes.png", b"just text\n")
+        locked = self.picture("locked.png", PNG)
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o600)
+        good = self.picture("good.png", PNG)
+        as_root = os.geteuid() == 0                      # root reads `locked` fine, so it is left out of the answers
+        p = self.fresh(missing, folder, text, *([] if as_root else [locked]), good)
+        reasons = ["no file at '%s'" % missing, "no file at '%s'" % folder,
+                   "'%s' is not a PNG, JPEG, WebP or GIF image" % text]
+        if not as_root:
+            reasons.append("cannot read '%s'" % locked)
+        in_order(self, p.stdout, ["That doesn't look right (%s). Try again.\n" % r for r in reasons])
+        self.assertEqual(p.stdout.count(BG_PROMPT), len(reasons) + 1)
+        self.assertEqual(self.backgrounds(), ["background.png"])
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.png")), PNG)
+
+    def test_a_link_answer_is_followed_and_the_copy_is_a_regular_file(self):
+        """Rules: R-INS-109, R-INS-110"""
+        real = self.picture("real.jpg", JPG)
+        link = os.path.join(self.sb.root, "link.png")
+        os.symlink(real, link)
+        p = self.fresh(link)
+        dest = os.path.join(self.w.app, "background.jpg")
+        self.assertIn("Background image: copied link.png to %s\n" % dest, p.stdout)
+        self.assertFalse(os.path.islink(dest))
+        self.assertEqual(read_bytes(dest), JPG)
+
+    def test_an_installed_picture_is_named_and_a_blank_answer_keeps_it(self):
+        """Rules: R-INS-107, R-INS-108, R-INS-21"""
+        p = self.upgrade(self.old_picture(), "")
+        in_order(self, p.stdout, ["Background image: background.jpg is installed.\n", BG_KEEP_PROMPT])
+        self.assertNotIn(BG_PROMPT, p.stdout)
+        self.assertEqual(self.backgrounds(), ["background.jpg"])
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.jpg")), b"old-jpg")
+        self.assertFalse(os.path.exists(self.w.app + ".prev"))
+
+    def test_a_folder_named_like_a_picture_in_the_old_app_is_not_carried_over_but_a_file_is(self):
+        """Rules: R-INS-21, R-INS-107"""
+        def before(app):
+            os.makedirs(os.path.join(app, "background.png"))
+            with open(os.path.join(app, "background.jpg"), "wb") as f:
+                f.write(b"old-jpg")
+        p = self.upgrade(before, "")
+        in_order(self, p.stdout, ["Background image: background.jpg is installed.\n", BG_KEEP_PROMPT])
+        self.assertEqual(self.backgrounds(), ["background.jpg"])
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.jpg")), b"old-jpg")
+
+    def test_the_picture_of_the_source_folder_counts_as_installed(self):
+        """Rules: R-INS-107, R-INS-23"""
+        self.ensure_home()
+        src = self.src("srcbg")
+        with open(os.path.join(src, "background.webp"), "wb") as f:
+            f.write(WEBP)
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + ["", "y"]) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        in_order(self, p.stdout, ["Background image: background.webp is installed.\n", BG_KEEP_PROMPT])
+        self.assertEqual(self.backgrounds(), ["background.webp"])
+
+    def test_none_removes_every_picture_and_the_old_one_is_not_carried_over(self):
+        """Rules: R-INS-108"""
+        p = self.upgrade(self.old_picture(), "None")
+        self.assertIn("Background image: removed\n", p.stdout)
+        self.assertEqual(self.backgrounds(), [])
+        self.assertFalse(os.path.exists(self.w.app + ".prev"))
+
+    def test_none_removes_a_picture_that_came_with_the_new_copy_too(self):
+        """Rules: R-INS-108"""
+        self.ensure_home()
+        src = self.src("srcbg")
+        for ext in ("png", "gif"):
+            with open(os.path.join(src, "background." + ext), "wb") as f:
+                f.write(PNG)
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + ["none", "y"]) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("Background image: removed\n", p.stdout)
+        self.assertEqual(self.backgrounds(), [])
+
+    def test_a_new_path_replaces_the_installed_picture_whatever_its_format(self):
+        """Rules: R-INS-110, R-INS-23"""
+        new = self.picture("new.png", PNG)
+        p = self.upgrade(self.old_picture(), new)
+        self.assertIn("Background image: copied new.png to %s\n" % os.path.join(self.w.app, "background.png"), p.stdout)
+        self.assertEqual(self.backgrounds(), ["background.png"])
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.png")), PNG)
+
+    def test_the_installed_picture_itself_can_be_named_as_the_answer(self):
+        """Rules: R-INS-110"""
+        self.ensure_home()
+        src = self.src("srcbg")
+        with open(os.path.join(src, "background.png"), "wb") as f:
+            f.write(PNG)
+        mine = os.path.join(self.w.app, "background.png")     # the live app's own picture, once installed
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + [mine, "y"]) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("doesn't look right", p.stdout)
+        self.assertIn("Background image: copied background.png to %s\n" % mine, p.stdout)
+        self.assertEqual(self.backgrounds(), ["background.png"])
+        self.assertEqual(read_bytes(mine), PNG)
+
+    def test_a_new_path_removes_a_live_picture_of_another_format(self):
+        """Rules: R-INS-110"""
+        self.ensure_home()
+        src = self.src("srcbg")
+        with open(os.path.join(src, "background.jpg"), "wb") as f:
+            f.write(JPG)
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + [self.picture("n.png", PNG), "y"]) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.backgrounds(), ["background.png"])
+
+    def test_a_failed_removal_or_copy_is_reported_noted_and_the_install_goes_on(self):
+        """Rules: R-INS-110, R-INS-81"""
+        self.ensure_home()
+        src = self.src("srcdirs")
+        os.makedirs(os.path.join(src, "background.png"))       # a folder where a picture would be: it cannot be removed
+        os.makedirs(os.path.join(src, "background.gif"))       # and one where the copy would go
+        pic = self.picture("pic.gif", GIF)
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + [pic, "y"]) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        app = self.w.app
+        self.assertRegex(p.stdout, r"Background image: could not remove %s: .+\n" % re.escape(os.path.join(app, "background.png")))
+        self.assertRegex(p.stdout, r"Background image: could not copy %s: .+\n" % re.escape(os.path.join(app, "background.gif")))
+        self.assertNotIn("Background image: copied", p.stdout)
+        in_order(self, p.stdout, ["Settings: wrote ", "Hooks: ", "Skipped or unconfirmed:\n"])
+        notes = p.stdout.split("Skipped or unconfirmed:\n")[1]
+        in_order(self, notes, ["  - The dashboard background image was not changed as asked: could not remove %s\n"
+                               % os.path.join(app, "background.png"),
+                               "  - The dashboard background image was not changed as asked: could not copy %s\n"
+                               % os.path.join(app, "background.gif")])
+
+    def test_the_question_is_asked_after_a_kept_config(self):
+        """Rules: R-INS-26, R-INS-107"""
+        p = self.upgrade(self.old_picture(), "")
+        in_order(self, p.stdout, ["Keep your current settings and skip the questions? [Y/n] ", "Settings: kept ",
+                                  "Background image: background.jpg is installed.\n", BG_KEEP_PROMPT])
+        self.assertNotIn("Working hours", p.stdout)
+
+    def test_with_yes_nothing_is_asked_and_an_old_picture_is_carried_over(self):
+        """Rules: R-INS-27, R-INS-107, R-INS-21"""
+        self.home()
+        self.yes(src=self.src("src1"))
+        self.old_picture()(self.w.app)
+        p = self.yes(src=self.src("src2"))
+        self.assertNotIn("Background image", p.stdout)
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.jpg")), b"old-jpg")
+
+
 class ClaudeCodeMissing(InstallCase):
     def only_tools(self, *names):
         """A PATH folder holding only the named fakes, so `claude` and `opencode` are really absent."""
@@ -779,7 +1029,7 @@ class ClaudeCodeMissing(InstallCase):
 
 # --------------------------------------------------------------------------------------------- questions and config
 
-ALL_ANSWERS = ["9:30-17:00", "git.example.com", "", "n", "n", "", "", "Mon, wed", "10:30", "echo, abc1", "n", "none", "y"]
+ALL_ANSWERS = ["9:30-17:00", "git.example.com", "", "n", "n", "", "", "Mon, wed", "10:30", "echo, abc1", "n", "none", "", "y"]
 PROMPTS = ["Working hours [09:00-17:00] ", "GitHub host [github.com] ",
            "The PR watcher watches your open pull requests on git.example.com and alerts you when they need attention.\n",
            "Turn on the PR watcher? [Y/n] ",
@@ -823,7 +1073,7 @@ class Questions(InstallCase):
 
     def answer_opencode(self, reply, env=None):
         """Run the questions with every answer the default except the OpenCode one (recap off, to keep the list short)."""
-        answers = ["", "", "", "", reply, "", "n", "", "", "y"]
+        answers = ["", "", "", "", reply, "", "n", "", "", "", "y"]
         p = self.install("--no-launchd", stdin="\n".join(answers) + "\n", env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         return p
@@ -863,7 +1113,7 @@ class Questions(InstallCase):
         self.home()
         self.sb.answer("acli", ["auth", "status"])
         answers = ["0900", "17:00-09:00", "08:00-16:00", "", "maybe", "", "", "", "", "", "Mon,Funday", "Mon,Fri",
-                   "25:00", "09:05", "1ab", "ab1", "", "bogus", "none", "y"]
+                   "25:00", "09:05", "1ab", "ab1", "", "bogus", "none", "", "y"]
         p = self.install("--no-launchd", stdin="\n".join(answers) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         in_order(self, p.stdout, [
@@ -886,7 +1136,7 @@ class Questions(InstallCase):
         self.home()
         write(self.w.config, jtext({"standup_days": [4], "standup_time": "08:00", "standup_recap_time": "07:40",
                                     "custom": 7}))
-        answers = ["n"] + [""] * 6 + ["n", "", "", "y"]
+        answers = ["n"] + [""] * 6 + ["n", "", "", "", "y"]
         p = self.install("--no-launchd", stdin="\n".join(answers) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         cfg = self.w.config_json()
@@ -903,7 +1153,7 @@ class Questions(InstallCase):
         old = jtext({"workday": "08:00-16:00", "standup_recap": True, "standup_jira_projects": ["ECHO"],
                      "gh_host": "github.com", "custom": [1]})
         write(w.config, old)
-        p = self.install("--no-launchd", stdin="\n\n\n\n\ny\n")
+        p = self.install("--no-launchd", stdin="\n\n\n\n\n\ny\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertTrue(p.stdout.count("Keep your current settings and skip the questions? [Y/n] ") == 1)
         self.assertNotIn("Working hours", p.stdout)
@@ -1016,7 +1266,7 @@ class Sounds(InstallCase):
         os.makedirs(w.sounds)
         for name in ("Zed.wav", "Alpha.aiff", "notes.txt"):
             write(os.path.join(w.sounds, name), "x\n")
-        p = self.install("--no-launchd", stdin="\n".join([""] * 11 + ["ALPHA", "y"]) + "\n")
+        p = self.install("--no-launchd", stdin="\n".join([""] * 11 + ["ALPHA", "", "y"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         line = re.search(r"Notification sounds: (.*), or none for silent\.\n", p.stdout).group(1)
         names = line.split(", ")
@@ -1036,7 +1286,7 @@ class Sounds(InstallCase):
         os.makedirs(w.sounds)
         for name in ("chirp.wav", "Ping.aiff", "chirp.AIFF", "a.wav", "a-b.wav", "x.WAV.txt"):
             write(os.path.join(w.sounds, name), "x\n")
-        p = self.install("--no-launchd", stdin="\n".join([""] * 11 + ["Ping", "y"]) + "\n")
+        p = self.install("--no-launchd", stdin="\n".join([""] * 11 + ["Ping", "", "y"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         line = re.search(r"Notification sounds: (.*), or none for silent\.\n", p.stdout).group(1)
         # file names in byte order: Ping.aiff a-b.wav a.wav chirp.AIFF chirp.wav (the last adds nothing); the system's sounds follow
@@ -1374,7 +1624,7 @@ class Launchd(InstallCase):
         self.home()
         teach_launchd(self.sb)
         self.stub()
-        p = self.start(stdin="\n".join([""] * 12 + ["y", ""]) + "\n")
+        p = self.start(stdin="\n".join([""] * 13 + ["y", ""]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         in_order(self, p.stdout, ["launchd: started local.agent-tracker", "GitHub CLI: logged in to github.com",
                                   "Claude CLI: found", "Did you see a notification from the agent tracker? [y/N] ",
@@ -1387,7 +1637,7 @@ class Launchd(InstallCase):
         self.home()
         teach_launchd(self.sb)
         self.stub()
-        p = self.start(stdin="\n".join([""] * 12 + ["y", "n"]) + "\n")
+        p = self.start(stdin="\n".join([""] * 13 + ["y", "n"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("Open the dashboard now? [Y/n] ", p.stdout)
         self.assertEqual(self.calls_argv("open"), [])
@@ -1457,7 +1707,7 @@ class ManualSteps(InstallCase):
     def test_gh_not_logged_in_interactively_offers_to_turn_the_watcher_off(self):
         """Rules: R-INS-70, R-INS-71"""
         self.home(gh=False)
-        p = self.install("--no-launchd", stdin="\n".join([""] * 12 + ["", "", "", "", "y"]) + "\n")
+        p = self.install("--no-launchd", stdin="\n".join([""] * 13 + ["", "", "", "", "y"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         text = ("\nGitHub CLI\nIn another terminal run:  gh auth login --hostname github.com\n(Install gh first if "
                 "needed: brew install gh)\nPress Enter when done. ")
@@ -1537,7 +1787,7 @@ class ManualSteps(InstallCase):
         self.assertIn("  - Briefing or standup recap is on but `claude` is not on your PATH\n", p.stdout)
         self.assertTrue(self.w.config_json()["briefing"])
         os.remove(self.w.config)
-        p = self.install("--no-launchd", env=env, stdin="\n".join([""] * 12 + ["", "", "", "", "y"]) + "\n")
+        p = self.install("--no-launchd", env=env, stdin="\n".join([""] * 13 + ["", "", "", "", "y"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("\nClaude CLI\nInstall Claude Code's CLI so `claude` is on your PATH.\nPress Enter when done. ",
                       p.stdout)
@@ -1548,7 +1798,7 @@ class ManualSteps(InstallCase):
     def test_notification_not_seen_opens_the_settings_and_asks_again_up_to_three_times(self):
         """Rules: R-INS-75, R-INS-76"""
         self.home()
-        p = self.install("--no-launchd", stdin="\n".join([""] * 12 + ["n", "", "n", "", "n", ""]) + "\n")
+        p = self.install("--no-launchd", stdin="\n".join([""] * 13 + ["n", "", "n", "", "n", ""]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(len(self.calls_argv("osascript")), 3)
         self.assertEqual(self.calls_argv("open"), [[SETTINGS_URL]] * 3)
@@ -1563,7 +1813,7 @@ class ManualSteps(InstallCase):
         """Rules: R-INS-75"""
         self.home()
         write(self.w.config, jtext({"notification_sound": "Basso"}))
-        p = self.install("--no-launchd", stdin="y\ny\n")
+        p = self.install("--no-launchd", stdin="y\n\ny\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.calls_argv("osascript"), [SOUND_OSA + ["Basso"]])
 
