@@ -15,4 +15,8 @@ try:
     run(SEQ_NS)
 except BaseException:  # nothing may reach Claude Code but the start-up context (R-STO-88)
     pass
-sys.exit(0)
+try:
+    sys.stdout.flush()
+except BaseException:
+    pass
+os._exit(0)  # no shutdown flush that could fail on a closed pipe

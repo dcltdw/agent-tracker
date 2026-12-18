@@ -97,7 +97,7 @@ def _workflow_calls(obj):
 def _launch_ids(obj, workflow_calls):
     """The ids of the one launch this line makes (R-SES-48 to R-SES-51), or an empty set."""
     result = obj.get("toolUseResult")
-    results = [b for b in _blocks(obj) if b.get("type") == "tool_result" and isinstance(b.get("tool_use_id"), str)]
+    results = [b for b in _blocks(obj) if isinstance(b.get("tool_use_id"), str)]
     if not results:
         return set()
     first = results[0]["tool_use_id"]

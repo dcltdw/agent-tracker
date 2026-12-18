@@ -41,9 +41,20 @@ def run(seq_ns):
     except Exception:
         return  # R-SES-17: nothing printed, nothing changed
     if answer:
-        sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                            "additionalContext": CONTEXT % key}}))
+        _print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                                  "additionalContext": CONTEXT % key}}))
+
+
+def _print(text):
+    """Write the answer; a closed stdout must neither raise nor leave data buffered for a failing flush at exit."""
+    try:
+        sys.stdout.write(text)
         sys.stdout.flush()
+    except (OSError, ValueError):
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        except OSError:
+            pass
 
 
 def _read_event():
@@ -66,11 +77,14 @@ def _read_event():
 def _apply(event, key, seq_ns):
     """Apply the event under the session lock. True when a SessionStart must print its context."""
     state_dir = paths.state_dir()
+    # The transcript is read-only input: parse it before the lock so a big file cannot outlast the 1 s wait.
+    background = (event["hook_event_name"] == "Stop"
+                  and transcript.count_unresolved(event.get("transcript_path")) > 0)
     folder = os.path.join(state_dir, key)
     os.makedirs(folder, exist_ok=True)
     lock = _acquire(os.path.join(folder, ".lock"))
     try:
-        _update(event, state_dir, os.path.join(folder, "facts.json"), seq_ns)
+        _update(event, state_dir, os.path.join(folder, "facts.json"), seq_ns, background)
     finally:
         if lock is not None:
             os.close(lock)  # closing drops the flock
@@ -97,7 +111,7 @@ def _acquire(path):
         raise
 
 
-def _update(event, state_dir, facts_path, seq_ns):
+def _update(event, state_dir, facts_path, seq_ns, background):
     """Read, decide and write. Returns False for a stale event (nothing written). Raises when the stored seq_ns is
     not a number (R-SES-17)."""
     name = event["hook_event_name"]
@@ -130,7 +144,7 @@ def _update(event, state_dir, facts_path, seq_ns):
         facts["state"], facts["kind"] = "waiting", "question" if event.get("tool_name") == ASK else "permission"
     elif name == "Stop":
         facts["needs"] = _text(event.get("last_assistant_message"), NEEDS_LIMIT)
-        if transcript.count_unresolved(event.get("transcript_path")) > 0:
+        if background:
             facts["state"], facts["kind"] = "running", "background"
             old_state = None  # R-SES-58: every such Stop moves `since`
         else:
@@ -150,11 +164,12 @@ def _update(event, state_dir, facts_path, seq_ns):
     facts.setdefault("needs", "")
 
     procs_dir = os.path.join(state_dir, ".procs")
-    record_to_write = _track_process(name, facts, procs_dir)
-    if record_to_write is not None:
-        os.makedirs(procs_dir, exist_ok=True)
-        write_json(os.path.join(procs_dir, "%d.json" % os.getppid()), record_to_write)
+    pending_record = _track_process(name, facts, procs_dir)
     write_json(facts_path, facts)
+    if pending_record is not None:
+        parent, record = pending_record
+        os.makedirs(procs_dir, exist_ok=True)
+        write_json(os.path.join(procs_dir, "%d.json" % parent), record)
     if name == "SessionStart":
         _prune_procs(procs_dir)
     return True
@@ -181,7 +196,7 @@ def _ps(field, pid):
 
 def _track_process(name, facts, procs_dir):
     """Update the facts' pid, pid_start and title_off for this event (R-SES-05, R-SES-06, R-SES-22) and return the
-    `.procs` record to write, or None (R-STO-85)."""
+    `(pid, record)` to write in `.procs`, or None (R-STO-85)."""
     parent = os.getppid()
     start = None
     if name == "SessionStart":
@@ -204,7 +219,7 @@ def _track_process(name, facts, procs_dir):
         return None
     title_off = os.environ.get("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") == "1" and _is_young(_ps("etime", parent))
     facts["title_off"] = title_off
-    return {"pid_start": start, "title_off": title_off}
+    return parent, {"pid_start": start, "title_off": title_off}
 
 
 def _is_young(etime):
