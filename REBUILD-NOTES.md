@@ -5,18 +5,22 @@
 - **Build complete.** All stages 1–8 are done: 22 planned tasks, each implemented by a Sonnet subagent
   and reviewed by an Opus subagent (with fix rounds). After them came a final whole-branch review
   (Opus), one fix wave, and a scoped re-review of that wave.
-- **Conformance suite:** 1060 tests, 0 skipped. `check_traceability.py` passes (740 rules, 10
-  untestable, 1036 tests; 58 of 60 quirk-tagged rules pinned by a test). Full runs from clean clones:
-  - `9931ab2` (before the final fix wave): **all 1060 passed**, exit 0.
-  - `fe77706` (final): the fix-wave implementer's run **passed all 1060**. Two later controller runs
-    (8 workers, then `-j 4`) each failed **one** test, `test_06_model_features.EpicLookup.
-    test_a_lookup_makes_at_most_80_calls`, on the harness's 30-second limit for one `bin/standup`
-    call.
-  - **That test is timing-bound on this machine, not a regression.** Its `bin/standup --show-input`
-    makes 80 fake `acli` calls and takes about 27 s alone at `fe77706` (about 29 s at `9931ab2`). It
-    passes alone and times out under parallel load. Measured: about 0.16 s per fake-tool start and
-    about 0.02 s of our process-launch overhead per call. The rest of the time was not traced (see
-    "Known minor issues").
+- **Conformance suite:** 1071 tests, 0 skipped. `check_traceability.py` passes (745 rules, 10
+  untestable, 1047 tests; 58 of 60 quirk-tagged rules pinned by a test). Full runs from clean clones:
+  - At the end of the original build, before the final fix wave: **all 1060 passed**, exit 0.
+  - After the fix wave, the EpicLookup 80-call test timed out under parallel load (see "Owner-approved
+    changes to the spec and suite": it now has a longer limit).
+  - After the post-build changes below: **all 1071 passed, 0 skipped**, exit 0
+    (`OK: 1071 of 1071 tests ran in 205 batches on 8 workers in 391.9s; 0 batches failed`). The 23
+    OpenCode plugin tests need `node`; they ran (node 26.15.1 from nodejs.org).
+- **Post-build changes (owner decisions):**
+  - Python 3.9 compatibility dropped: a re-exec launcher (see Deviations).
+  - OpenCode logging once per reason and an `opencode` on/off setting, with spec and suite changes (see
+    "Owner-approved changes to the spec and suite").
+  - A GPL-3.0 `LICENSE`.
+  - `REBUILD-PROMPT.md` removed from every commit of the history (it is git-ignored and kept locally).
+  - Each change was implemented by a Sonnet subagent and reviewed by an Opus subagent, with fix rounds and
+    re-reviews.
 - **Dashboard:** screenshots were regenerated with `conformance/make_screenshots.py` and compared with
   `spec/screenshots/` side by side. The owner approved the look (see "Untestable rules").
 - **Next:** a comparison against the original, in a separate session.
@@ -35,13 +39,19 @@
     Tools only provide 3.9 and the loop could never end. The "Press Enter when done" look-again loop is
     kept. `/opt/homebrew/bin/python3.15` and `/usr/local/bin/python3.15` are added as candidates
     after the spec's list. `AGENT_TRACKER_PYTHON` is documented in README.md.
-  - `bin/briefing` and `bin/standup` start with a version guard. It prints "agent-tracker needs
-    Python 3.15 or newer …" and exits 1 instead of crashing under an older interpreter.
-  - **Exception:** `bin/agent-state` has no guard and must stay runnable under Python 3.9. The test
-    `FreshYes.test_what_claude_code_would_run_for_the_hook_and_the_skill_works_as_written` runs it
-    through its `#!/usr/bin/env python3` shebang with the sandbox `PATH`, which resolves to macOS's
-    `/usr/bin/python3` (3.9.6). The installed skill runs it the same way. Keep its import path free of
-    3.10+ syntax. (`bin/cc-hook` is run by the install-time interpreter, so 3.15 is fine there.)
+  - **Re-exec launcher.** `bin/agent-state`, `bin/briefing` and `bin/standup` can be started by an
+    older `python3`. The installed skill runs `agent-state` through its `#!/usr/bin/env python3` shebang,
+    which is macOS's `/usr/bin/python3` (3.9.6) on this machine, and so does the R-INS-103 test. Each of
+    these scripts first calls `agent_tracker.launch.ensure_python()`. Under Python older than 3.15, that
+    looks for 3.15 or newer: `$AGENT_TRACKER_PYTHON` first, then the same candidates as `pick-python.sh`.
+    It checks each candidate's version, skipping bad ones, and `os.execv`s the script under the first that
+    passes. If none is found it prints `agent-tracker needs Python 3.15 or newer (found <x.y>); install
+    one (brew install python@3.15) or set AGENT_TRACKER_PYTHON` and exits 1.
+  - `agent_tracker/launch.py` and `agent_tracker/__init__.py` are the only code that must still parse
+    under any Python 3. Both are marked so. `bin/cc-hook` has no launcher, because it is always run by the
+    install-time interpreter and must exit 0 silently (R-STO-88).
+  - The candidate list exists in `launch.py` and `pick-python.sh`, each pointing at the other, and is
+    shown a third time in README.md (documentation only).
 - **Python 3.15 vs R-LOG-57:** 3.15 raises `ValueError`, not `OverflowError`, for times outside years
   1..9999. `monthfile.local_parts` re-raises it as `OverflowError`, so the spec's
   `poll failed: OverflowError(` text holds. Also on 3.15, `0001-01-01T00:00:00+00:00` fails in UTC as
@@ -63,6 +73,42 @@
   executable), and `conformance/fakes/` was empty, while `harness/sandbox.py` symlinks every fake tool
   to `conformance/fakes/fake.py`. With the owner's approval it was moved there and made executable. No
   test content changed.
+
+## Owner-approved changes to the spec and suite
+
+Made after the build, at the owner's request, with `spec/`, `conformance/` and the code changed together
+(the spec README's own rule):
+
+- **OpenCode logging (R-SES-81, new R-SES-126).** The old R-SES-81 logged `OpenCode service
+  unreachable: <reason>` at every poll. For a user without OpenCode, or with it closed, that was one
+  line every 5 s in a `tracker.log` that launchd never rotates. Now:
+  - The line is written once for each distinct reason in a row.
+  - The next reachable poll after a logged failure writes `OpenCode service reachable again`. That line
+    is written only after the poll's build step succeeds.
+- **The `opencode` setting (new R-STO-94, R-SES-127, R-DSH-133, R-INS-106).** It is a new boolean
+  `config.json` key; missing or not a boolean means `true`.
+  - When it is `false`:
+    - no `opencode` process is started and nothing is logged;
+    - `health.oc_reachable` is `null` and `oc_error` is `""`;
+    - tracked OpenCode sessions stay frozen as during an unreachable poll;
+    - the dashboard shows no notice (`dashboard.html` tests `oc_reachable === false`).
+  - Switching it off does not end a run of failures. After off and on again, the same reason logs no
+    new line, and reachable logs the recovery line.
+- **Installer.** One question, `Track OpenCode sessions?`, replaces `Install the OpenCode plugin?`.
+  - Its default is `[Y/n]` when `opencode` is found and `[y/N]` when it is not. The answer is stored
+    as `opencode`, and the plugin is linked only for yes with `opencode` found.
+  - `--yes` stores whether `opencode` was found.
+  - A kept config is not asked again. On such a re-run the plugin is linked when `opencode` is found and
+    the kept value is not `false`.
+  - `spec/09-decisions.md` records why.
+- **The installer's closing line.** The Quirk-tagged R-INS-80 restart line still says `OpenCode picks up
+  the plugin on its own.` even when OpenCode is not tracked. Per "match every Quirk" it was kept, and
+  R-INS-59 now says so.
+- **EpicLookup 80-call test (#5A).** `test_06_model_features.EpicLookup.test_a_lookup_makes_at_most_80_calls`
+  gives its `bin/standup` calls a 90-second limit instead of the harness's 30 s.
+  - Profiled: about 27.4 s of its ~28 s is waiting on the 80 fake `acli` processes; our code takes under
+    1 s.
+  - Under parallel load on this Intel Mac it timed out. No other test changed.
 
 ## Untestable rules checked by hand
 
@@ -98,10 +144,6 @@ Readings chosen where the spec left room (none is pinned by a test):
 - **Unspecified error texts** (release-notes cards): a commit message that is not text gives
   `unexpected gh result: commit message is <repr>`. A failed `release-notes.json` write on set-ref
   answers 500 `command failed: …`, following the R-ENG-99 convention, and changes nothing.
-- **R-SES-81:** the spec makes the tracker log `OpenCode service unreachable: …` at every poll. For a
-  user without OpenCode (README: optional), that is one line every 5 s (about 17k a day) in a
-  `tracker.log` that launchd never rotates. It is implemented as written; the owner may want to change
-  the spec.
 - **R-INS-42 hook entry shape** (`{"command": <python>, "args": [hook]}`) is defined by the spec. The
   suite cannot check that real Claude Code honours `args`; it is worth one manual check.
 
@@ -110,14 +152,12 @@ Readings chosen where the spec left room (none is pinned by a test):
 These were found in review and deliberately left (each with a ruling in the SDD ledger):
 
 - **Epic lookup speed.** 80 lookups take about 27 s in `bin/standup --show-input` on this Intel Mac,
-  so the R-MOD-40 test (30-second limit per call) is flaky under parallel load. Not traced: where the
-  ~0.15 s per call beyond the fake's own start-up goes inside the sandbox.
-
+  almost all of it the fake `acli`'s start-up. Its test now allows 90 s (see above).
+- No test pins that a poll abandoned in its build step (R-SES-80) after an unreachable one writes no
+  `reachable again` line. The code does that by inspection.
 - Archive-failure logging (`engine.py` age-out, `prs.py` persist) dedupes by `str(OSError)`. When
   `.archive/<key>` already exists, the timestamped destination makes each message distinct, so a
   persistent rename failure logs every poll and the error set grows. Polling continues.
-- The version guard in `bin/briefing` and `bin/standup` always suggests `python3.15` rather than the
-  configured interpreter.
 - README's settings note names `port` as the only startup-only key; `backfill_days` is startup-only
   too (R-STO-41).
 - Small helpers are duplicated: "number but not bool" about 8 times, whitespace collapse about 6
@@ -130,4 +170,3 @@ These were found in review and deliberately left (each with a ruling in the SDD 
 
 - The six untestable rules that need the real machine (see the table above).
 - The 300-second half of R-STO-70.
-- Creating the public GitHub repo. Per the rebuild instructions, that waits for the owner.
