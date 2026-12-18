@@ -6,3 +6,6 @@ REBUILD-NOTES.md export-ignore
 make-dist.sh export-ignore
 .gitattributes export-ignore
 .gitignore export-ignore
+bin/pr-reminder-test export-ignore
+tests/ export-ignore
+DEVELOPING.md export-ignore

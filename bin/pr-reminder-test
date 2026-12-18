@@ -1,0 +1,74 @@
+#!/bin/bash
+# Shortens the PR reminder interval so reminders can be watched quickly, then puts the config back.
+# Usage: pr-reminder-test on|off     (HOURS=0.05 and STATE_DIR=... are overridable)   (R-INS-90 to R-INS-93)
+set -u
+
+script=$0
+app=$(cd "$(dirname "$0")/.." && pwd -P)
+hours=${HOURS:-0.05}
+
+# Any interpreter reporting 3.15 or newer, else whatever python3 is on the PATH.
+. "$app/pick-python.sh"
+find_python || PYTHON=$(command -v python3 || echo python3)
+
+if [ -n "${STATE_DIR:-}" ]; then
+    state=$STATE_DIR
+elif [ -n "${AGENT_TRACKER_STATE_DIR:-}" ]; then
+    state=$AGENT_TRACKER_STATE_DIR
+else
+    state=$(cd "$app" && "$PYTHON" -c 'from agent_tracker import paths; print(paths.state_dir())')
+fi
+config=$state/config.json
+backup=$config.pr-reminder-test.bak
+
+case "${1-}" in
+    on)
+        if [ -e "$backup" ]; then
+            echo "Already on (backup exists at $backup). Run 'off' first."
+            exit 0
+        fi
+        mkdir -p "$state"
+        if [ -e "$config" ]; then
+            cp -p "$config" "$backup"
+        else
+            printf '{}\n' > "$backup"
+        fi
+        "$PYTHON" - "$config" "$hours" <<'PY'
+import json, os, sys
+path, hours = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+except (OSError, ValueError):
+    data = {}
+if not isinstance(data, dict):
+    data = {}
+try:
+    value = int(hours)
+except ValueError:
+    value = float(hours)
+data["reminder_business_hours"] = value
+mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o600
+with open(path, "w", encoding="utf-8") as f:
+    f.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
+os.chmod(path, mode)
+PY
+        echo "reminder_business_hours = $hours. Config now:"
+        cat "$config"
+        echo "Run '$script off' when you're done."
+        ;;
+    off)
+        if [ ! -e "$backup" ]; then
+            echo "Nothing to restore (no backup at $backup)."
+            exit 0
+        fi
+        cp -p "$backup" "$config"
+        rm -f "$backup"
+        echo "Restored. Config now:"
+        cat "$config"
+        ;;
+    *)
+        echo "usage: $script on|off   (HOURS=0.05 and STATE_DIR=... are overridable)"
+        ;;
+esac
+exit 0

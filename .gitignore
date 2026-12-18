@@ -4,3 +4,4 @@ __pycache__/
 local.json
 local-banned.txt
 .DS_Store
+dist/
