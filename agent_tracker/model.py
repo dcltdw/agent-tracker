@@ -16,17 +16,16 @@ Interface for callers:
 
 Nothing here touches the engine lock: a call can take minutes and must run on a worker thread (R-MOD-19).
 """
-import math
 import os
 import signal
 import subprocess
-import threading
 from typing import Any, NamedTuple
 
 CLAUDE_PLACES = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 DEFAULT_PATH = "/usr/bin:/bin"
 LOG_TEXT_LIMIT = 300
 REAP_SECONDS = 5
+MAX_TIMEOUT = 2147483            # poll() takes milliseconds as a C int
 NOT_FOUND = "claude not found (set claude_path in config.json)"
 
 
@@ -91,8 +90,10 @@ def _one_line(text, limit=LOG_TEXT_LIMIT):
 
 
 def _timeout(config):
+    """Seconds for `communicate`, or None for no limit: anything above the poll limit (a C int of milliseconds) counts as
+    none, and a number too big for a float is compared before it is converted."""
     seconds = config.briefing_timeout_seconds
-    if not math.isfinite(seconds) or seconds > threading.TIMEOUT_MAX:
+    if seconds > MAX_TIMEOUT or (isinstance(seconds, float) and seconds != seconds):
         return None
     return max(seconds, 0)
 
@@ -129,9 +130,11 @@ def call(config, text, prefix, emit):
             proc.communicate(timeout=REAP_SECONDS)       # a grandchild that left the group may hold the pipes
         except subprocess.TimeoutExpired:
             pass
+        proc.wait()
         raise ModelError("timed out after %ds" % int(timeout)) from None
     except BaseException:
         _kill(proc)
+        proc.wait()
         raise
     if proc.returncode != 0:
         message = err.decode("utf-8", "replace").strip()[:LOG_TEXT_LIMIT]
