@@ -24,7 +24,7 @@ import threading
 import time
 import traceback
 
-from . import clock, paths, routes, statedir, testmode
+from . import clock, paths, prs, routes, statedir, testmode
 from .config import load_config
 from .engine import Engine
 from .log import log
@@ -73,6 +73,7 @@ class Tracker:
         self._pr_keys = frozenset()
         self._last_error = None
         self.engine = Engine(self)        # the sessions and their step each poll (engine.py)
+        prs.register(self)                # the PR watcher (prs.py); its act work runs after the engine's
 
     # -- extension points
     def on_startup(self, fn):

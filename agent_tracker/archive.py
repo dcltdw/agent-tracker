@@ -17,7 +17,7 @@ def read_archived(state_dir):
     return data if isinstance(data, dict) else {}
 
 
-def _destination(state_dir, key):
+def destination(state_dir, key):
     base = os.path.join(state_dir, ".archive", key)
     if os.path.exists(base):                                         # R-STO-21: the real clock, in milliseconds
         return "%s.%d" % (base, int(clock.real_now() * 1000))
@@ -32,7 +32,7 @@ def archive_session(engine, session, now):
     folder = session.folder(state_dir)
     os.makedirs(os.path.join(state_dir, ".archive"), exist_ok=True)
     if os.path.isdir(folder):
-        os.rename(folder, _destination(state_dir, session.key))
+        os.rename(folder, destination(state_dir, session.key))
     if session.harness == "oc":
         updated = session.obs.updated if session.obs is not None else None
         noted = read_archived(state_dir)
