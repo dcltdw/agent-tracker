@@ -15,7 +15,7 @@ from . import clock, model
 from .fsutil import read_json, write_json
 
 KEY = re.compile(r"(?<!\w)[A-Z][A-Z0-9]+-[0-9]+(?!\w)")
-_NOT_FOUND = re.compile(r"issue does not exist|issue not found|work ?item not found", re.I)
+ISSUE_NOT_FOUND = re.compile(r"issue does not exist|issue not found|work ?item not found", re.I)
 ACLI_SECONDS = 20
 MAX_CALLS = 80
 MAX_FAILURES = 3
@@ -119,7 +119,7 @@ class _Asker:
             return False
         if code != 0:
             text = " ".join((err + " " + out).split())[:200]
-            if _NOT_FOUND.search(text):
+            if ISSUE_NOT_FOUND.search(text):
                 self.failures = 0
                 return None
             self._fail(key, "acli exit %d: %s" % (code, text))
