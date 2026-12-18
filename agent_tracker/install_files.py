@@ -143,9 +143,9 @@ def restore_app(app, previous):
         os.rename(previous, app)
 
 
-def carry_background(app, previous):
-    """R-INS-21 to R-INS-23, then delete `app.prev`."""
-    if not any(os.path.lexists(os.path.join(app, n)) for n in BACKGROUNDS):
+def carry_background(app, previous, carry=True):
+    """R-INS-21 to R-INS-23 (`carry` false: R-INS-108, the picture was removed), then delete `app.prev`."""
+    if carry and not any(os.path.lexists(os.path.join(app, n)) for n in BACKGROUNDS):
         for name in BACKGROUNDS:
             old = os.path.join(previous, name)
             if os.path.exists(old):
