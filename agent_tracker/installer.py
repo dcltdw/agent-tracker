@@ -102,9 +102,15 @@ def prepare_app(ctx, args, source):
     os.makedirs(ctx.state_dir, exist_ok=True)
     os.makedirs(ctx.worklog_dir, exist_ok=True)
     say("Self-test: running the app against throwaway directories...")
-    failures = run_self_test(ctx.app)
+    undo = not (in_place or from_installed)
+    try:
+        failures = run_self_test(ctx.app)
+    except BaseException:
+        if undo:
+            files.restore_app(ctx.app, previous)
+        raise
     if failures:
-        if not (in_place or from_installed):
+        if undo:
             files.restore_app(ctx.app, previous)
         say("Self-test failed; nothing else was changed.")
         for f in failures:

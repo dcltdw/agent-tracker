@@ -49,16 +49,7 @@ def hooks_step(ctx):
     original = copy.deepcopy(data)
     backup = backup_copy(settings, "bak-agent-tracker")
     try:
-        ic.remove_older_hooks(data, hook)
-        if data != original:                  # R-INS-102: written before a refusal
-            ic.save_settings(settings, data)
-        if with_env:
-            ic.check_env(data)
-        ic.add_hooks(data, hook, ctx.python)
-        if with_env:
-            ic.add_title_env(data)
-        else:
-            ic.remove_title_env(data)
+        ic.add_all(data, hook, ctx.python, with_env, early_write=lambda d: ic.save_settings(settings, d))
     except ic.SettingsError as exc:
         os.unlink(backup)
         return _hooks_skipped(ctx, str(exc))

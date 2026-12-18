@@ -74,19 +74,22 @@ def local_json_dirs(app):
     return tuple(out)
 
 
-def _copy_tree(source, dest):
+def _copy_tree(source, dest, ancestors=()):
     """Copy a folder: entries named in APP_COPY_SKIPS left out at any depth, permission bits kept, a link copied as the
-    file or folder it points to, a dangling link left out (shutil.copytree tests relative link targets against the cwd)."""
+    file or folder it points to, a dangling link left out (shutil.copytree tests relative link targets against the cwd),
+    a folder link back to an ancestor not followed. Folder stats are set after the children (a read-only source works)."""
+    real = os.path.realpath(source)
     os.makedirs(dest)
-    shutil.copystat(source, dest)
     for name in sorted(os.listdir(source)):
         if name in APP_COPY_SKIPS:
             continue
         src, dst = os.path.join(source, name), os.path.join(dest, name)
         if os.path.isdir(src):
-            _copy_tree(src, dst)
+            if os.path.realpath(src) not in ancestors + (real,):
+                _copy_tree(src, dst, ancestors + (real,))
         elif os.path.isfile(src):
             shutil.copy2(src, dst)
+    shutil.copystat(source, dest)
 
 
 def remove_path(path):

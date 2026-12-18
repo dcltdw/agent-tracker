@@ -42,7 +42,7 @@ def save_settings(path, data, mode=None):
             mode = stat.S_IMODE(os.stat(path).st_mode)
         except OSError:
             mode = 0o600
-    write_atomic(path, dump_settings(data), mode)
+    write_atomic(os.path.realpath(path), dump_settings(data), mode)   # through a link: a dotfiles link stays a link
 
 
 def _handlers(group):
@@ -142,11 +142,18 @@ def add_title_env(data):
     return True
 
 
-def add_all(data, hook, python, with_env):
-    """All the edits of `add` on `data` in memory; raises SettingsError (data may be half edited). Returns True when changed."""
+def add_all(data, hook, python, with_env, early_write=None):
+    """All the edits of `add` on `data` in memory; raises SettingsError (data may be half edited, nothing is written).
+    Returns True when changed. `early_write(data)` is called only on the R-INS-102 path: the title entry is wanted, `env`
+    is not an object, and older hooks were already removed; it writes them before the refusal is raised."""
     changed = remove_older_hooks(data, hook)
     if with_env:
-        check_env(data)
+        try:
+            check_env(data)
+        except SettingsError:
+            if changed and early_write:
+                early_write(data)
+            raise
     changed = add_hooks(data, hook, python) or changed
     if with_env:
         changed = add_title_env(data) or changed
@@ -162,9 +169,8 @@ def remove_all(data, hook, include_other_trackers=False):
     def matches(h):
         return hook in _args(h) or (include_other_trackers and _is_other_tracker_hook(h, hook))
     changed = _strip(data, matches)
-    if isinstance(data.get("hooks"), dict) and not data["hooks"]:
+    if changed and isinstance(data.get("hooks"), dict) and not data["hooks"]:
         del data["hooks"]
-        changed = True
     return remove_title_env(data) or changed
 
 

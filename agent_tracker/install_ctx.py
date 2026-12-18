@@ -51,8 +51,8 @@ class Context:
             return False
         if os.path.exists(self.config_path) and not self.backed_up:
             backup_copy(self.config_path, "bak")
-            self.backed_up = True
-        write_atomic(self.config_path, json.dumps(self.cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
+        self.backed_up = True        # after the first write the file is this run's own, not a previous one
+        write_atomic(os.path.realpath(self.config_path), json.dumps(self.cfg, indent=2, ensure_ascii=False) + "\n", 0o600)
         self.saved = json.loads(json.dumps(self.cfg))
         if announce:
             say("Settings: wrote " + self.config_path)
