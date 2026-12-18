@@ -4,15 +4,20 @@
 
   tracker.on_startup(fn)               fn(tracker) at startup step 3 (load shared state and tracker.json files), before the
                                        port is bound (R-STO-81, R-MOD-28, R-MOD-56, R-MOD-83)
-  tracker.on_poll(phase, fn, locked)   work for the per-poll collect/step/act/persist sequence (see poll.py)
-  tracker.contribute_snapshot(fn)      fn(snapshot, ctx) adds members to GET /api/state (see snapshot.py)
+  tracker.on_poll(phase, fn, locked)   work for the per-poll collect/step/act/persist sequence (see poll.py); act is
+                                       unlocked by default and locks around state itself
+  tracker.contribute_snapshot(fn)      fn(snapshot, ctx) adds members to GET /api/state (see snapshot.py); runs under
+                                       the lock at publish time and stores plain data
+  tracker.on_request_snapshot(fn)      fn(snapshot, now): request-time finaliser run on a copy of the published snapshot
+                                       for each GET /api/state, with the clock at that moment (R-ENG-01); it sets `now`
+                                       and, later, per-row wait seconds (R-ENG-08). Must not touch engine state.
   tracker.router                       HTTP routes (see server.py); `routes.register_core_routes` is this stage's
   tracker.set_known_keys(s, p)         the session and PR keys the POST pipeline answers 404 against (R-STO-26/27)
   tracker.lock                         the one engine lock; take it for every command that touches engine state
   tracker.publish_snapshot(ctx=None)   rebuild the snapshot (call with the lock held, e.g. after a button command)
   tracker.config / tracker.calendar    the settings and calendar of the latest poll (port/backfill_days: startup_config)
 """
-import json
+import copy
 import signal
 import threading
 import time
@@ -26,8 +31,13 @@ from .server import Router, start_server
 from .snapshot import base_snapshot
 from .workcal import WorkCalendar
 
+MAX_WAIT = threading.TIMEOUT_MAX   # Event.wait raises OverflowError beyond this
 MIN_POLL_WAIT = 0.5          # seconds: polls never start closer together than this (R-STO-44)
 DEFAULT_POLL_SECONDS = 5
+
+
+def _set_now(snapshot, now):
+    snapshot["now"] = now
 
 
 def validate_port(port):
@@ -55,7 +65,8 @@ class Tracker:
         self._startup_steps = []
         self._phases = {phase: [] for phase in PHASES}
         self._contributors = []
-        self._snapshot = b"{}"
+        self._snapshot = {}
+        self._finalisers = [_set_now]
         self._session_keys = frozenset()
         self._pr_keys = frozenset()
         self._last_error = None
@@ -65,13 +76,16 @@ class Tracker:
         self._startup_steps.append(fn)
 
     def on_poll(self, phase, fn, locked=None):
-        """Register fn(ctx) for a phase. `locked` defaults to False for collect and True for the others."""
+        """Register fn(ctx) for a phase. `locked` defaults to False for collect and act, True for step and persist."""
         if phase not in self._phases:
             raise ValueError("unknown poll phase %r" % (phase,))
-        self._phases[phase].append((fn, phase != "collect" if locked is None else locked))
+        self._phases[phase].append((fn, phase in ("step", "persist") if locked is None else locked))
 
     def contribute_snapshot(self, fn):
         self._contributors.append(fn)
+
+    def on_request_snapshot(self, fn):
+        self._finalisers.append(fn)
 
     def set_known_keys(self, session_keys, pr_keys):
         with self.lock:
@@ -92,32 +106,56 @@ class Tracker:
         snapshot = base_snapshot(self.config, now, self.last_poll)
         for contribute in self._contributors:
             contribute(snapshot, ctx)
-        data = json.dumps(snapshot).encode("utf-8")
         with self.lock:
-            self._snapshot = data
+            self._snapshot = snapshot
 
-    def snapshot_bytes(self):
+    def request_snapshot(self):
+        """A copy of the published snapshot, made under the lock, with every request-time finaliser applied (the
+        finalisers run with the clock read once, now). The caller serialises it."""
         with self.lock:
-            return self._snapshot
+            snapshot = copy.deepcopy(self._snapshot)
+            now = clock.now()
+            for finalise in self._finalisers:
+                finalise(snapshot, now)
+        return snapshot
 
     # -- one poll
     def poll_once(self):
         """One poll (R-STO-40: config.json is re-read at its start; holidays.txt too, via the calendar)."""
-        config = load_config(self.state_dir)
+        # port and backfill_days keep their startup values for everyone reading the per-poll config (R-STO-41)
+        config = load_config(self.state_dir)._replace(port=self.startup_config.port,
+                                                      backfill_days=self.startup_config.backfill_days)
         with self.lock:
             self.config = config
         ctx = PollContext(self, config)
-        for phase in PHASES:
-            for fn, locked in self._phases[phase]:
-                if locked:
-                    with self.lock:
+        for fn, locked in self._phases["collect"]:
+            self._run(fn, ctx, locked)
+        # step, act and persist plus the snapshot are one critical section: a button handler never sees a half-applied
+        # poll. The lock is released only around functions registered with locked=False (they see state between phases).
+        self.lock.acquire()
+        try:
+            for phase in PHASES[1:]:
+                for fn, locked in self._phases[phase]:
+                    if locked:
                         fn(ctx)
-                else:
-                    fn(ctx)
-        with self.lock:
+                    else:
+                        self.lock.release()
+                        try:
+                            fn(ctx)
+                        finally:
+                            self.lock.acquire()
             self.calendar = ctx.calendar
             self.last_poll = ctx.now
             self.publish_snapshot(ctx)
+        finally:
+            self.lock.release()
+
+    def _run(self, fn, ctx, locked):
+        if locked:
+            with self.lock:
+                fn(ctx)
+        else:
+            fn(ctx)
 
     def _poll_guarded(self):
         """A poll that raises is logged as `poll failed: <repr>` plus the traceback; the same error as the previous
@@ -135,7 +173,7 @@ class Tracker:
         poll_seconds = self.config.poll_seconds
         if not isinstance(poll_seconds, (int, float)) or poll_seconds != poll_seconds or poll_seconds == float("inf"):
             poll_seconds = DEFAULT_POLL_SECONDS
-        return max(MIN_POLL_WAIT, poll_seconds - (time.monotonic() - started))
+        return min(MAX_WAIT, max(MIN_POLL_WAIT, poll_seconds - (time.monotonic() - started)))
 
     def poll_loop(self):
         """Polls until stopped: the first at once, each later one `poll_seconds` after the last one started (R-STO-44).

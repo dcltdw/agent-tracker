@@ -1,5 +1,5 @@
 """The routes of this stage: GET /api/health (R-STO-07 to R-STO-09) and GET /api/state (the published snapshot)."""
-from .server import Response, json_response
+from .server import json_response
 
 
 def register_core_routes(router):
@@ -13,4 +13,4 @@ def _health(req):
 
 
 def _state(req):
-    return Response(200, req.tracker.snapshot_bytes())
+    return json_response(200, req.tracker.request_snapshot())

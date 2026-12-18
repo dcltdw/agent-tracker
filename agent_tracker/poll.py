@@ -5,14 +5,17 @@ PollContext. Phases run in PHASES order, each phase's functions in registration 
 
   collect  outside the engine lock: slow outside work (gh, ps, OpenCode, title lookups). Put results in `ctx.data`.
   step     under the engine lock: update the in-memory state from the collected data and the previous poll.
-  act      under the engine lock: notifications, tab titles, work-log folding. A function that is slow may register with
-           locked=False and take `tracker.lock` itself around the state it touches.
+  act      unlocked by default: notifications (osascript, up to 10 s), tab titles, work-log folding. Such a function takes
+           `tracker.lock` itself around the state it touches (R-MOD-82).
   persist  under the engine lock: write tracker.json and the shared files. The snapshot is published right after the
            phase, still under the lock (R-MOD-82 keeps the slow work out of it).
 """
 from . import clock
 from .workcal import WorkCalendar
 
+# step, act (when registered locked=True), persist and the snapshot publish form one critical section: the lock is held
+# from the start of step to the end of publish_snapshot and released only around functions registered with locked=False,
+# which therefore see state between phases.
 PHASES = ("collect", "step", "act", "persist")
 
 

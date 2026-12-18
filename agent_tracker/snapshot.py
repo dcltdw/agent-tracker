@@ -1,4 +1,5 @@
-"""The snapshot behind `GET /api/state`: built under the engine lock, served as a ready JSON document.
+"""The snapshot behind `GET /api/state`: built under the engine lock at publish time and stored as plain data. Each request gets a deep copy to which the
+request-time finalisers `tracker.on_request_snapshot(fn(snapshot, now))` are applied (`now` and later per-row waits).
 
 `base_snapshot` holds only what this stage can know (the clock, health and the config-derived switches). Each later stage
 adds or replaces members by registering a contributor with `tracker.contribute_snapshot(fn)`; fn(snapshot, ctx) edits the
