@@ -39,4 +39,5 @@ def archive_session(engine, session, now):
         noted[session.key] = updated if isinstance(updated, (int, float)) and not isinstance(updated, bool) and updated else now
         write_json(archived_path(state_dir), noted)
     engine.sessions.pop(session.key, None)
+    engine.archived_since_collect.add(session.key)
     engine.tracker.set_known_keys(engine.known_keys(), engine.tracker.known_pr_keys())

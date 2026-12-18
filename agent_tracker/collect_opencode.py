@@ -265,6 +265,9 @@ def _ended_observation(state_dir, key):
     data = read_json(os.path.join(state_dir, key, "facts.json"), None)
     data = dict(data) if isinstance(data, dict) else {}
     data["state"], data["kind"] = "ended", None
+    if os.path.exists(os.path.join(state_dir, key, "facts.json")) and isinstance(read_json(
+            os.path.join(state_dir, key, "facts.json"), None), dict):
+        write_json(os.path.join(state_dir, key, "facts.json"), data)      # R-SES-91: it survives a restart
     return _observation(state_dir, key, data)
 
 
@@ -313,13 +316,21 @@ def collect(ctx):
                 frozen[key] = obs
         return Collection(observations=frozen, info={"oc_reachable": False, "oc_error": reason})
     built = _build(state_dir, used, active, forms, perms)             # a wrong shape here abandons the poll
-    observations = {}
-    fresh = []
-    for facts in built:
-        if facts["key"] not in tracked:
-            fresh.append(facts["key"])
-        observations[facts["key"]] = _observation(state_dir, facts["key"], _write(state_dir, facts))
-    for key in ended:
-        observations[key] = _ended_observation(state_dir, key)
-    _forget_archived(ctx, fresh)
+    observations, fresh = {}, []
+    with ctx.tracker.lock:        # a button (delete) cannot archive a session between the check and the write
+        archived = archive.read_archived(state_dir)
+        for facts in built:
+            key = facts["key"]
+            if key in tracked and not os.path.isdir(os.path.join(state_dir, key)):
+                continue                                          # archived while this poll was collecting
+            held = archived.get(key)
+            if isinstance(held, (int, float)) and facts["updated"] * 1000 <= round(held * 1000) + 1000:
+                continue                                          # R-ENG-66
+            if key not in tracked:
+                fresh.append(key)
+            observations[key] = _observation(state_dir, key, _write(state_dir, facts))
+        for key in ended:
+            if os.path.isdir(os.path.join(state_dir, key)):
+                observations[key] = _ended_observation(state_dir, key)
+        _forget_archived(ctx, fresh)
     return Collection(observations=observations, info={"oc_reachable": True, "oc_error": ""})

@@ -66,6 +66,7 @@ class Engine:
         self.phases = []                    # (name, fn(step))
         self.add_collector("cc", collect_claude.collect)
         self.add_collector("oc", collect_opencode.collect)
+        self.archived_since_collect = set()   # keys archived since this poll's collect began: their observations are stale
         self.oc_health = {"oc_reachable": True, "oc_error": ""}   # R-SES-81, R-SES-82: set by the step of each poll
         self.worklog = handoff.WorkLog()    # where the work-log stage attaches (handoff.py)
         for name, fn in (("files", lifecycle.files), ("done_request", lifecycle.done_request),
@@ -146,6 +147,8 @@ class Engine:
 
     # -- the poll
     def collect(self, ctx):
+        with self.tracker.lock:
+            self.archived_since_collect.clear()
         ctx.data["collections"] = {}
         ctx.data["actions"] = []
         ctx.data["worklog"] = handoff.Batch()
@@ -161,8 +164,8 @@ class Engine:
                 continue
             for key, obs in collection.observations.items():
                 session = self.sessions.get(key)
-                if session is not None and session.archived:
-                    continue
+                if (session is not None and session.archived) or key in self.archived_since_collect:
+                    continue          # archived (a button, or aging) after this poll's collect read it
                 first = session is None          # nothing held for this folder: first sight (R-ENG-10)
                 if obs.stale:
                     # facts frozen (R-ENG-64/102): only title and summary follow the files and the log lines are
