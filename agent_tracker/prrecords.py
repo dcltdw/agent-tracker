@@ -36,7 +36,7 @@ def advance(state, obs, now, seed, wait_minutes):
         if record["held"]:
             ci = obs["ci"]
             if ci in ("passed", "none") or (ci == "pending" and now >= record["since"] + wait_minutes * 60):
-                record.update(held=False, since=now, reminders_sent=0)
+                record.update(held=False, since=now, reminders_sent=0, dismissed=False)
                 alerts.append(_alert(state, "approved", ci_running=ci == "pending"))
 
     record = state.ci

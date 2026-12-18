@@ -100,7 +100,7 @@ def _read_page(out, first, viewer, observations):
             raise PollError("gh result has no issueCount")
     info = search.get("pageInfo")
     cursor = None
-    if isinstance(info, dict) and info.get("hasNextPage"):
+    if isinstance(info, dict) and info.get("hasNextPage") is True:
         cursor = info.get("endCursor")
         if not isinstance(cursor, str) or not cursor:
             raise PollError("gh result has another page but no cursor")
