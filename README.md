@@ -55,7 +55,7 @@ It asks a few questions (each has a default). Options:
 
 The installer copies the app to `~/.agent-tracker/app`, writes your settings to
 `~/.agent-tracker/states/config.json`, adds the tracker's hooks to `~/.claude/settings.json`
-(a backup is made first), installs the two skills, links the OpenCode plugin and, unless told
+(a backup is made first), installs the two skills, links the OpenCode plugin (when you track OpenCode sessions and `opencode` is found) and, unless told
 not to, starts a launchd agent. It also copies the notification sound (when the app folder holds
 one) to `~/Library/Sounds`.
 

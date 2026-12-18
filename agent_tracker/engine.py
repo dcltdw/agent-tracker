@@ -70,6 +70,7 @@ class Engine:
         self.add_collector("oc", collect_opencode.collect)
         self.archived_since_collect = set()   # keys archived since this poll's collect began: their observations are stale
         self.oc_health = {"oc_reachable": True, "oc_error": ""}   # R-SES-81, R-SES-82: set by the step of each poll
+        self.oc_logged_reason = None        # the unreachable reason last written to tracker.log (R-SES-81, R-SES-126)
         self.worklog = handoff.WorkLog()    # where the work-log stage attaches (handoff.py)
         for name, fn in (("files", lifecycle.files), ("done_request", lifecycle.done_request),
                          ("wait", lifecycle.wait), ("first_sight", lifecycle.first_sight), ("finish", lifecycle.finish)):

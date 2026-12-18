@@ -136,6 +136,7 @@ is `div.empty`; the red CI text is `.ci-failed`. The sections below name each cl
 ### Tracker messages
 
 - **R-DSH-66** `#alerts` is rebuilt at every draw from up to three kinds of message, in this order, each a `div.banner`: `Tracker is not polling (last poll <duration> ago).` when `health.last_poll` is `null` or 0, or the snapshot's `now` is more than 30 seconds after it (the duration is `now - last_poll` in the format of R-DSH-46, so a `null` last poll shows the whole clock value as a duration); `OpenCode service unreachable: <oc_error>. OpenCode state is frozen.` when `health.oc_reachable` is false (`<oc_error>` is `unknown` when it is empty; `null` shows nothing, R-DSH-133); and the digest messages of R-DSH-38. Browser-tested.
+- **R-DSH-133** When `health.oc_reachable` is `null` (the `opencode` setting is off, R-SES-127), `#alerts` holds no OpenCode message: the unreachable notice of R-DSH-66 appears only for `false`. Browser-tested.
 
 ### The PR banner
 
@@ -229,7 +230,6 @@ The values below are exact. "Computed value" means what a browser reports for th
 - **R-DSH-130** In the full page (R-DSH-116, a window 1600 pixels wide and tall enough to show all of it), in both colour schemes, the pixel in the middle of each of these is the colour of its role: the 5px left border of a waiting row (`accent`), of the PR rows of each group (`pr-approved`, `pr-changes`, `pr-awaiting`, `pr-draft`, `pr-ci_failed` yellow, and `pr-ci_approved` hot pink on the approved failed-CI row); the 4px marks at the left of each section heading (`high`, `medium`, `low`, `line` for Parked, `#8e24aa` for Needs cleanup approval, `accent` for Pick up here, Since last standup and the cards, the group colours for the PR groups); the fill of a plain row (`card`), of a done row (55% of `card` over `bg`), of an alerting PR row (14% of its group colour over `card`) and its 2px outline in the group colour; the tracker banner (`warn-bg`); the PR banner (`#ffd400`) and its black bottom line; the three tab badges (`#64b5f6`, `#ffd400`, `#d0d0d4`); the page (`bg`); the line under the header (`line`) and the rule of the "Active sessions" divider (`line`); and the "Updates paused" chip (`#d000d0`). Each sample is taken from where there is no text, so the result does not depend on the fonts installed. The tests take the samples from a screenshot, so a rebuild whose computed styles are right but whose drawing differs still fails. Browser-tested.
 - **R-DSH-131** In the full page the boxes have the sizes and places of the geometry table of Formats at windows 1500, 1440 and 700 pixels wide: every measure there is independent of the installed fonts (heights come from the 1.4 line height, widths from the layout of R-DSH-117). Browser-tested.
 - **R-DSH-132** (untestable: whether two pages look alike to a person is a judgement a test cannot make) A rebuild drawn in the states of the reference pictures looks the same as they do: letter shapes, the weight of the text, emoji, spacing that is not measured, and the feel of hover and focus. Manual check: run `AGENT_TRACKER_IMPL=<rebuild> python3 conformance/make_screenshots.py /tmp/rebuild-shots`, then compare each picture with the one of the same name in `spec/screenshots/`, side by side; the clock texts and the letter shapes may differ with the fonts installed, nothing else may.
-- **R-DSH-133** When `health.oc_reachable` is `null` (the `opencode` setting is off, R-SES-127), `#alerts` holds no OpenCode message: the unreachable notice of R-DSH-66 appears only for `false`. Browser-tested.
 
 
 ## Formats
@@ -390,6 +390,8 @@ What the tracker answers (R-DSH-20 to R-DSH-25; the sample fixes the shapes, not
   }
 }
 ```
+
+In `health`, `oc_reachable` is `true`, `false`, or `null` when the `opencode` setting is off (R-SES-127).
 
 ### The page's requests
 

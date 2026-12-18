@@ -1978,6 +1978,30 @@ class OpenCode(InputsCase):
         self.assertGreater(len(self.paths()), asked)
         self.assertNotIn("OpenCode service", self.sb.tracker_log())
 
+    def test_switching_the_setting_off_does_not_end_a_run_of_failures(self):
+        """Rules: R-SES-127, R-SES-81, R-SES-126"""
+        def lines(text):
+            return self.sb.tracker_log().count(text)
+
+        def switch(on):
+            self.sb.write_config({"opencode": on})
+            self.eventually(lambda: (self.health()["oc_reachable"] is not None) == on)
+        self.one_page(self.session("ses_a"))
+        self.world(raw=[{"contains": ["/api/session"], "stdout": "", "stderr": "down", "code": 1}])
+        self.sb.start_tracker()
+        self.eventually(lambda: lines("OpenCode service unreachable: ") == 1)
+        switch(False)
+        switch(True)  # still down with the same reason: no new line
+        self.eventually(lambda: self.health()["oc_reachable"] is False)
+        self.sb.wait_polls(3)
+        self.assertEqual((lines("OpenCode service unreachable: "), lines("reachable again")), (1, 0))
+        switch(False)
+        self.one_page(self.session("ses_a"))  # reachable when it is switched back on
+        switch(True)
+        self.eventually(lambda: self.health()["oc_reachable"] is True)
+        self.eventually(lambda: lines("OpenCode service reachable again") == 1)
+        self.assertEqual(lines("OpenCode service unreachable: "), 1)
+
     def test_with_the_opencode_setting_off_from_the_start_no_request_is_ever_made(self):
         """Rules: R-SES-127, R-STO-94"""
         self.sb.write_config({"opencode": False})

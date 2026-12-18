@@ -2,7 +2,8 @@
 
 Each poll the tracker asks OpenCode for its sessions with `opencode api get <path>` (one process per request) and turns
 the answers into facts: `<state dir>/oc-<id>/facts.json` (written here, at the end of a poll that went through) and one
-Observation per session for the engine. Runs in the unlocked collect phase and touches no engine state: what it needs to
+Observation per session for the engine. Runs in the unlocked collect phase and touches no engine state except `engine.oc_logged_reason` (the failure last
+logged, R-SES-81): what it needs to
 remember between polls (the prompt and reply a session already has, the `updated` time last seen) is read back from the
 facts files, which is also what a restart starts from.
 
@@ -321,14 +322,16 @@ def collect(ctx):
     else:
         reason = None
     if reason is not None:
-        if reason != getattr(ctx.tracker, "oc_logged_reason", None):       # once per distinct reason in a row (R-SES-81)
-            ctx.tracker.oc_logged_reason = reason
+        engine = ctx.tracker.engine
+        if reason != engine.oc_logged_reason:                  # once per distinct reason in a row (R-SES-81)
+            engine.oc_logged_reason = reason
             log("OpenCode service unreachable: %s" % reason)
         return Collection(observations=_frozen(state_dir, tracked), info={"oc_reachable": False, "oc_error": reason})
-    if getattr(ctx.tracker, "oc_logged_reason", None) is not None:       # R-SES-126
-        ctx.tracker.oc_logged_reason = None
-        log("OpenCode service reachable again")
     built = _build(state_dir, used, active, forms, perms)             # a wrong shape here abandons the poll
+    engine = ctx.tracker.engine
+    if engine.oc_logged_reason is not None:       # R-SES-126: only once the poll went through
+        engine.oc_logged_reason = None
+        log("OpenCode service reachable again")
     observations, fresh = {}, []
     with ctx.tracker.lock:        # a button (delete) cannot archive a session between the check and the write
         archived = archive.read_archived(state_dir)

@@ -1534,7 +1534,7 @@ class EpicLookup(ModelCase):
         self.cfg(standup_jira_projects=list(projects), **cfg)
         if cache is not None:
             write_atomic(os.path.join(self.sb.state, "epics.json"), json.dumps(cache) if not isinstance(cache, str) else cache)
-        r = self.bin("standup", "--show-input", timeout=timeout or 30)
+        r = self.bin("standup", "--show-input", **({} if timeout is None else {"timeout": timeout}))
         self.assertEqual(r.returncode, 0, r.stderr)
         found, heading = {}, None
         for line in r.stdout.split("\n"):
