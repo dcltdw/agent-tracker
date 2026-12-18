@@ -19,6 +19,9 @@
     "Owner-approved changes to the spec and suite").
   - A GPL-3.0 `LICENSE`.
   - `REBUILD-PROMPT.md` removed from every commit of the history (it is git-ignored and kept locally).
+  - After publishing: the installer asks for an optional dashboard background image and copies it into
+    the app folder (R-INS-107 to R-INS-110; issue #1). The suite is then 1089 tests (749 rules, 1065
+    tests in the traceability count).
   - Each change was implemented by a Sonnet subagent and reviewed by an Opus subagent, with fix rounds and
     re-reviews.
 - **Dashboard:** screenshots were regenerated with `conformance/make_screenshots.py` and compared with
