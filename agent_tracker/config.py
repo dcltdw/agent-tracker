@@ -146,7 +146,7 @@ def _string_list(raw):
 
 
 class Config(NamedTuple):
-    port: float = 47823                    # R-STO-90 checks it at startup, not here
+    port: int | float = 47823                    # R-STO-90 checks it at startup, not here
     poll_seconds: float = 5
     workday: Window = DEFAULT_WINDOW
     workdays: Tuple[int, ...] = DEFAULT_WORKDAYS

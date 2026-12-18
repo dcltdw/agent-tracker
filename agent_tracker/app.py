@@ -83,9 +83,12 @@ class Tracker:
         self._startup_steps.append(fn)
 
     def on_poll(self, phase, fn, locked=None):
-        """Register fn(ctx) for a phase. `locked` defaults to False for collect and act, True for step and persist."""
+        """Register fn(ctx) for a phase. `locked` defaults to False for collect and act, True for step and persist.
+        Step and persist always run under the lock, so `locked=False` for them is refused (ValueError)."""
         if phase not in self._phases:
             raise ValueError("unknown poll phase %r" % (phase,))
+        if locked is False and phase in ("step", "persist"):
+            raise ValueError("the %s phase always runs locked" % phase)
         self._phases[phase].append((fn, phase in ("step", "persist") if locked is None else locked))
 
     def contribute_snapshot(self, fn):

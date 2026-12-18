@@ -58,6 +58,7 @@ class PrWatcher:
         self.next_poll = 0.0          # clock time of the next gh poll (R-PRW-34)
         self.failures = 0             # polls in a row that failed or were incomplete
         self.ok, self.error, self.last_poll = True, "", None      # pr_health (R-PRW-45)
+        self.archive_errors = set()   # archive failures already written to tracker.log
         self.logged_error = None      # the failure text last written to tracker.log (R-PRW-31)
         self.gone = []                # keys whose folders the persist phase moves to .archive
         tracker.on_startup(self.load)
@@ -151,8 +152,14 @@ class PrWatcher:
         for key in self.gone:
             folder = os.path.join(state_dir, key)
             if os.path.isdir(folder):
-                os.makedirs(os.path.join(state_dir, ".archive"), exist_ok=True)
-                os.rename(folder, archive.destination(state_dir, key))
+                try:
+                    os.makedirs(os.path.join(state_dir, ".archive"), exist_ok=True)
+                    os.rename(folder, archive.destination(state_dir, key))
+                except OSError as exc:       # logged once per distinct error; the key is dropped either way
+                    message = "could not archive %s: %s" % (key, exc)
+                    if message not in self.archive_errors:
+                        self.archive_errors.add(message)
+                        log(message)
         self.gone.clear()
         if ctx.data.get("pr_applied"):
             for state in self.prs.values():

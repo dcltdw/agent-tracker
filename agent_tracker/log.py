@@ -9,5 +9,8 @@ import time
 
 def log(message):
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
-    sys.stdout.write("%s %s\n" % (stamp, message.rstrip("\n")))
-    sys.stdout.flush()
+    try:
+        sys.stdout.write("%s %s\n" % (stamp, message.rstrip("\n")))
+        sys.stdout.flush()
+    except OSError:      # a closed or full log must never end the poll loop
+        pass

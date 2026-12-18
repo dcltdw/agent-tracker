@@ -100,7 +100,7 @@ def answer(program, key):
         return FAILED, "acli exit %d: %s" % (code, text)
     try:
         data = json.loads(out)
-    except ValueError:
+    except (ValueError, RecursionError):      # deeply nested output overflows the parser's stack
         return FAILED, "acli output was not JSON"
     if not isinstance(data, dict):
         return FAILED, "acli output was not an object"

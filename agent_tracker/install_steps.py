@@ -4,6 +4,7 @@ import copy
 import os
 
 from . import install_config as ic
+from . import notify
 from .install_files import (SKILLS, backup_copy, find_tool, install_skill, is_executable_file, link_plugin,
                             remove_path, skill_is_ours, tool_dirs)
 from .install_launchd import config_port, dashboard_ok, run_tool
@@ -176,20 +177,10 @@ def claude_step(ctx):
         ctx.note("Briefing or standup recap is on but `claude` is not on your PATH")
 
 
-def _osascript():
-    d = os.environ.get("AGENT_TRACKER_TEST_DIR")
-    return os.path.join(d, "bin", "osascript") if d else "/usr/bin/osascript"
-
-
 def _notify(ctx):
     sound = ctx.cfg.get("notification_sound")
     sound = sound if isinstance(sound, str) else "Glass"
-    script = ["-e", "on run argv", "-e",
-              "display notification (item 2 of argv) with title (item 1 of argv)" + (" sound name (item 3 of argv)" if sound else ""),
-              "-e", "end run", "--", "Agent tracker", "Notifications are working."]
-    if sound:
-        script.append(sound)
-    run_tool(_osascript(), *script)
+    run_tool(*notify.osascript_argv("Agent tracker", "Notifications are working.", sound))
 
 
 def notification_step(ctx):

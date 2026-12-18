@@ -74,22 +74,36 @@ def local_json_dirs(app):
     return tuple(out)
 
 
-def _copy_tree(source, dest, ancestors=()):
-    """Copy a folder: entries named in APP_COPY_SKIPS left out at any depth, permission bits kept, a link copied as the
-    file or folder it points to, a dangling link left out (shutil.copytree tests relative link targets against the cwd),
-    a folder link back to an ancestor not followed. Folder stats are set after the children (a read-only source works)."""
+def _inside(path, root):
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _copy_tree(source, dest, ancestors=(), root=None, dest_real=None):
+    """Copy a folder: entries named in APP_COPY_SKIPS left out at any depth, permission bits kept (folders always
+    owner-writable, so a read-only source can still be removed later), a link copied as the file or folder it points
+    to, a dangling link left out (shutil.copytree tests relative link targets against the cwd). A folder link is not
+    followed when it points back to an ancestor, outside the source root, or at a folder holding the destination.
+    Folder stats are set after the children (a read-only source works)."""
     real = os.path.realpath(source)
+    if root is None:
+        root = real
     os.makedirs(dest)
+    if dest_real is None:
+        dest_real = os.path.realpath(dest)
     for name in sorted(os.listdir(source)):
         if name in APP_COPY_SKIPS:
             continue
         src, dst = os.path.join(source, name), os.path.join(dest, name)
         if os.path.isdir(src):
-            if os.path.realpath(src) not in ancestors + (real,):
-                _copy_tree(src, dst, ancestors + (real,))
+            target = os.path.realpath(src)
+            if os.path.islink(src) and (not _inside(target, root) or _inside(dest_real, target)):
+                continue
+            if target not in ancestors + (real,):
+                _copy_tree(src, dst, ancestors + (real,), root, dest_real)
         elif os.path.isfile(src):
             shutil.copy2(src, dst)
     shutil.copystat(source, dest)
+    os.chmod(dest, os.stat(dest).st_mode | 0o700)
 
 
 def remove_path(path):

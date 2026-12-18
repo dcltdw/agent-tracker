@@ -17,6 +17,11 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 
 
+def host_ok(headers, port):
+    """R-DSH-04, R-STO-91: the Host header names this server (the one guard against DNS rebinding)."""
+    return headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+
+
 class Response(NamedTuple):
     status: int
     body: bytes
@@ -76,7 +81,7 @@ class Router:
         return self._post_fixed.get(path)
 
     def handle_get(self, req):
-        if req.headers.get("Host") not in ("127.0.0.1:%d" % req.port, "localhost:%d" % req.port):
+        if not host_ok(req.headers, req.port):
             return error_response(403, "bad host")                        # R-DSH-04: before the path is looked at
         fn = self._get.get(req.path)
         if fn is None:
@@ -112,7 +117,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.end_headers()
         if method != "HEAD":
-            self.wfile.write(resp.body)
+            try:
+                self.wfile.write(resp.body)
+            except (BrokenPipeError, ConnectionResetError):      # the browser tab closed mid-answer
+                pass
 
     def do_GET(self):
         self._serve("GET")

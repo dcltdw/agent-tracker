@@ -18,6 +18,7 @@ elif [ -n "${AGENT_TRACKER_STATE_DIR:-}" ]; then
 else
     state=$(cd "$app" && "$PYTHON" -c 'from agent_tracker import paths; print(paths.state_dir())')
 fi
+case $state in /*) ;; *) state=$PWD/$state ;; esac  # the heredoc runs under cd "$app", so the path must be absolute
 config=$state/config.json
 backup=$config.pr-reminder-test.bak
 
@@ -73,8 +74,11 @@ PY
             exit 0
         fi
         tmp=$(mktemp "$state/.tmp-XXXXXX")
-        cp -p "$backup" "$tmp"
-        mv -f "$tmp" "$config"
+        if [ -z "$tmp" ] || ! cp -p "$backup" "$tmp" || ! mv -f "$tmp" "$config"; then
+            [ -n "$tmp" ] && rm -f "$tmp"
+            echo "Error: could not restore $config; the backup is kept at $backup."
+            exit 0
+        fi
         rm -f "$backup"
         echo "Restored. Config now:"
         cat "$config"

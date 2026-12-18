@@ -6,7 +6,8 @@ A poll touches the tabs in three places, each where its cost belongs:
                       (R-ENG-74): the result is `ctx.data["tab_ttys"]`, key -> terminal name. A failed Claude Code
                       collection yields no terminals at all and empties the kept answers (R-ENG-93).
   step (locked)       who is live, who owns a shared tab, the numbers (stored in each session's memory) and the plan of
-                      writes: `ctx.data["tab_writes"]`, a list of `(kind, key, tty, label)` with kind `label` or `clear`.
+                      writes: `ctx.data["tab_writes"]`, a list of `(kind, key, tty, label)` with kind `label`, `clear` or
+                      `forget` (drop the record of a tab another session now owns, without writing it).
   act (unlocked)      the writes themselves; what has been written (and so what an unchanged label is) is learnt here.
 
 `Tabs` keeps its own memory (what was written where, the kept `ps` answers, the failures already logged). Only the poll

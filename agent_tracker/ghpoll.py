@@ -5,11 +5,11 @@
 import json
 import os
 import re
-import signal
 import subprocess
 from dataclasses import dataclass, field
 
 from . import keys
+from .model import run_tool
 from .prread import Skip, read_node
 
 QUERY = ('query($cursor:String){ viewer{login} search(query:"is:pr is:open author:@me", type:ISSUE, first:100, '
@@ -42,20 +42,17 @@ def _collapse(text):
 def run_gh(argv):
     """(status, stdout, stderr) of one `gh` run; PollError when it cannot run or lasts over 30 seconds (R-PRW-04, 05, 07)."""
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, errors="replace", start_new_session=True)
+        code, out, err = run_tool(argv, None, RUN_SECONDS, None, None)
     except (OSError, ValueError) as exc:
         raise PollError("gh failed to run: %s" % (exc,)) from None
-    try:
-        stdout, stderr = proc.communicate(timeout=RUN_SECONDS)
-    except subprocess.TimeoutExpired as exc:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            proc.kill()
-        proc.communicate()
+    except TimeoutError:
         raise PollError("gh failed to run: %s" % (subprocess.TimeoutExpired(argv, RUN_SECONDS),)) from None
-    return proc.returncode, stdout, stderr
+    return code, _text(out), _text(err)
+
+
+def _text(data):
+    """Decoded like a text-mode pipe: replacement characters for bad bytes, universal newlines."""
+    return data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _graphql_errors(errors):

@@ -4,8 +4,16 @@ A small background process for macOS that keeps an eye on your Claude Code and O
 sessions. It tells you when a session needs your input, serves a local dashboard, watches your
 open pull requests and keeps a monthly work log you can turn into digests.
 
-Everything stays on your machine: the dashboard listens on `127.0.0.1` only, and all data lives
-under `~/.agent-tracker`.
+The dashboard listens on `127.0.0.1` only (port 47823 unless you chose another) and all data lives
+under `~/.agent-tracker`. Some features send text to outside tools, each of which you can switch off in
+`config.json` (see Settings below):
+
+- The morning briefing and the standup recap (both on by default) send work-log text, session titles and
+  summaries to `claude -p`. Turn them off with `"briefing": false` and `"standup_recap": false`.
+- The standup recap also looks up ticket epics in Jira through `acli`; it stops when you turn the recap
+  off. The "Not yet in prod" release cards use `gh` and `acli` too; they exist only for the repos listed
+  in `"release_notes"`, and an empty list (the default) turns them off.
+- The pull request watcher queries GitHub through `gh`. Turn it off with `"pr_watch": false`.
 
 ## What it does
 
@@ -20,7 +28,12 @@ under `~/.agent-tracker`.
 ## Requirements
 
 - macOS.
-- Python 3.15 or newer (the installer looks for one and tells you what to do if it finds none).
+- Python 3.15 or newer, from Homebrew or python.org (the macOS Command Line Tools Python is too old).
+  The installer picks the first of `$AGENT_TRACKER_PYTHON`, `/opt/homebrew/bin/python3`,
+  `/usr/local/bin/python3`, `/usr/bin/python3`, `/opt/homebrew/bin/python3.15` and
+  `/usr/local/bin/python3.15` that reports 3.15 or newer. Set `AGENT_TRACKER_PYTHON` to the path of
+  another interpreter to make it the first choice. The helper commands below need that same Python:
+  run them as `python3.15 ~/.agent-tracker/app/bin/<name>` if `python3` on your PATH is older.
 - Claude Code, started at least once. Optional: OpenCode, `gh` (logged in) for pull requests,
   `acli` for ticket details.
 
@@ -34,7 +47,8 @@ It asks a few questions (each has a default). Options:
 
 - `--yes` take every default and ask nothing
 - `--no-launchd` do not set up the launchd agent that keeps the tracker running
-- `--in-place` use the unpacked folder as the app instead of copying it
+- `--in-place` use the unpacked folder as the app instead of copying it (nothing is copied, so there is
+  no previous app to put back if the self-test fails)
 - `--port N` the dashboard port to store
 - `--self-test` run the self-test and exit
 
@@ -46,6 +60,12 @@ one) to `~/Library/Sounds`.
 
 Right after the app is copied, the installer runs a self-test against throwaway directories. If it
 fails, the previous app is put back and nothing else changes.
+
+## Settings
+
+Settings live in `~/.agent-tracker/states/config.json` and are re-read at the start of every poll, so
+an edit takes effect within a poll interval. The exception is `port`, which needs a restart of the
+tracker. Every setting, its default and its meaning is in the settings table of `spec/01-storage.md`.
 
 ## Use
 

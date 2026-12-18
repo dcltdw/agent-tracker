@@ -11,7 +11,7 @@ import json
 from urllib.parse import unquote
 
 from . import keys
-from .server import error_response
+from .server import error_response, host_ok
 
 MAX_BODY = 4096
 RELEASE_NOTES_PATH = "/api/release-notes/prod"
@@ -28,7 +28,7 @@ _KINDS = {
 
 def check_post_headers(headers, port):
     """Steps 1-3: the Host, X-Agent-Tracker and Origin checks (R-STO-91). Returns an error Response or None."""
-    if headers.get("Host") not in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+    if not host_ok(headers, port):
         return error_response(403, "bad host")
     if headers.get("X-Agent-Tracker") != "1":
         return error_response(403, "missing X-Agent-Tracker header")

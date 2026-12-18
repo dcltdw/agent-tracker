@@ -4,7 +4,8 @@
 Every command takes the engine lock for its whole run, changes the session's memory, writes tracker.json and publishes the
 snapshot before it answers (R-ENG-46, 09-decisions "Locking"). Order of the checks: the session exists (404), then the
 action's own checks (400/409), then the effect. A command that raises answers 500 `command failed: <message>`
-(R-ENG-99); each command works out what can raise before it changes anything.
+(R-ENG-99). Nothing is rolled back: a command that fails part-way (a file write for Done, the folder rename for Delete)
+leaves the changes it already made in memory.
 """
 from . import archive, business, clock, handoff, lifecycle
 from .memory import PRIORITIES

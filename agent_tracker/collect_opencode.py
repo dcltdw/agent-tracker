@@ -262,12 +262,12 @@ def _lookup(path):
 
 def _ended_observation(state_dir, key):
     """R-SES-91: a tracked session OpenCode no longer has is `ended`, its other facts the last the tracker knew."""
-    data = read_json(os.path.join(state_dir, key, "facts.json"), None)
-    data = dict(data) if isinstance(data, dict) else {}
+    path = os.path.join(state_dir, key, "facts.json")
+    held = read_json(path, None)
+    data = dict(held) if isinstance(held, dict) else {}
     data["state"], data["kind"] = "ended", None
-    if os.path.exists(os.path.join(state_dir, key, "facts.json")) and isinstance(read_json(
-            os.path.join(state_dir, key, "facts.json"), None), dict):
-        write_json(os.path.join(state_dir, key, "facts.json"), data)      # R-SES-91: it survives a restart
+    if isinstance(held, dict) and held != data:
+        write_json(path, data)      # R-SES-91: it survives a restart (written once, not on every poll)
     return _observation(state_dir, key, data)
 
 

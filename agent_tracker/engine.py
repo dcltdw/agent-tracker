@@ -20,6 +20,7 @@ import os
 
 from . import alerts, archive, collect_claude, collect_opencode, commands, digest, handoff, lifecycle, notify, rows, tabs, worklog
 from .fsutil import read_json, write_json
+from .log import log
 from .memory import Memory
 from .session import Session
 from .statedir import scan_keys
@@ -61,6 +62,7 @@ class Step:
 class Engine:
     def __init__(self, tracker):
         self.tracker = tracker
+        self.age_out_errors = set()         # archive failures already written to tracker.log
         self.sessions = {}                  # key -> Session; guarded by tracker.lock
         self.collectors = []                # (name, fn(ctx) -> Collection)
         self.phases = []                    # (name, fn(step))
@@ -179,7 +181,6 @@ class Engine:
                     continue
                 if first:
                     session = Session(key)
-                if first:
                     session.mem.first_seen = ctx.now
                 session.obs = obs
                 step = Step(self, ctx, session, obs, first)
@@ -196,7 +197,13 @@ class Engine:
         for session in list(self.sessions.values()):
             mem = session.mem
             if mem.lifecycle == "done" and mem.done_at is not None and now - mem.done_at >= retention_hours * 3600:
-                archive.archive_session(self, session, now)
+                try:
+                    archive.archive_session(self, session, now)
+                except OSError as exc:       # one session that will not move must not stop the poll or the others
+                    message = "could not archive %s: %s" % (session.key, exc)
+                    if message not in self.age_out_errors:
+                        self.age_out_errors.add(message)
+                        log(message)
 
     def deliver_worklog(self, ctx):
         """Act phase (locked): the poll went through, so what it collected for the work log is handed over."""
