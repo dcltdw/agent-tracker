@@ -157,10 +157,7 @@ def carry_background(app, previous, carry=True):
     if carry and picture_in(app) is None:
         name = picture_in(previous)
         if name:
-            try:
-                shutil.copyfile(os.path.join(previous, name), os.path.join(app, name))   # a link: copied as a file
-            except OSError:
-                pass
+            shutil.copyfile(os.path.join(previous, name), os.path.join(app, name))   # a link: copied as a file
     shutil.rmtree(previous, ignore_errors=True)
 
 

@@ -855,6 +855,17 @@ class BackgroundQuestion(InstallCase):
         self.assertEqual(read_bytes(os.path.join(self.w.app, "background.jpg")), b"old-jpg")
         self.assertFalse(os.path.exists(self.w.app + ".prev"))
 
+    def test_a_folder_named_like_a_picture_in_the_old_app_is_not_carried_over_but_a_file_is(self):
+        """Rules: R-INS-21, R-INS-107"""
+        def before(app):
+            os.makedirs(os.path.join(app, "background.png"))
+            with open(os.path.join(app, "background.jpg"), "wb") as f:
+                f.write(b"old-jpg")
+        p = self.upgrade(before, "")
+        in_order(self, p.stdout, ["Background image: background.jpg is installed.\n", BG_KEEP_PROMPT])
+        self.assertEqual(self.backgrounds(), ["background.jpg"])
+        self.assertEqual(read_bytes(os.path.join(self.w.app, "background.jpg")), b"old-jpg")
+
     def test_the_picture_of_the_source_folder_counts_as_installed(self):
         """Rules: R-INS-107, R-INS-23"""
         self.ensure_home()
