@@ -18,7 +18,7 @@ facts they had and are not stepped (R-ENG-86, R-ENG-103).
 """
 import os
 
-from . import alerts, archive, collect_claude, commands, handoff, lifecycle, notify, rows
+from . import alerts, archive, collect_claude, collect_opencode, commands, handoff, lifecycle, notify, rows
 from .fsutil import read_json, write_json
 from .memory import Memory
 from .session import Session
@@ -65,6 +65,8 @@ class Engine:
         self.collectors = []                # (name, fn(ctx) -> Collection)
         self.phases = []                    # (name, fn(step))
         self.add_collector("cc", collect_claude.collect)
+        self.add_collector("oc", collect_opencode.collect)
+        self.oc_health = {"oc_reachable": True, "oc_error": ""}   # R-SES-81, R-SES-82: set by the step of each poll
         self.worklog = handoff.WorkLog()    # where the work-log stage attaches (handoff.py)
         for name, fn in (("files", lifecycle.files), ("done_request", lifecycle.done_request),
                          ("wait", lifecycle.wait), ("first_sight", lifecycle.first_sight), ("finish", lifecycle.finish)):
@@ -80,6 +82,7 @@ class Engine:
         tracker.on_poll("act", self.deliver_worklog, locked=True)
         tracker.on_poll("persist", self.persist)
         tracker.contribute_snapshot(rows.contributor(self))
+        tracker.contribute_snapshot(lambda snapshot, ctx: snapshot["health"].update(self.oc_health))
         tracker.on_request_snapshot(rows.finalise_waits(tracker))
         commands.register(self)
 
@@ -132,9 +135,10 @@ class Engine:
             if not isinstance(data, dict):
                 continue
             session = Session(key, Memory.from_json(data))
-            if not session.archived and key.startswith("cc-"):
+            if not session.archived:
+                observe = collect_claude.observe if key.startswith("cc-") else collect_opencode.observe
                 try:
-                    session.obs = collect_claude.observe(self.tracker.state_dir, key)
+                    session.obs = observe(self.tracker.state_dir, key)
                 except Exception:
                     session.obs = None
             self.sessions[key] = session
@@ -149,6 +153,9 @@ class Engine:
             ctx.data["collections"][name] = fn(ctx)
 
     def step(self, ctx):
+        oc = ctx.data["collections"].get("oc")
+        if oc is not None and oc.ok:
+            self.oc_health = {"oc_reachable": oc.info["oc_reachable"], "oc_error": oc.info["oc_error"]}
         for name, collection in ctx.data["collections"].items():
             if not collection.ok:
                 continue

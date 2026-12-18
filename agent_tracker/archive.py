@@ -36,7 +36,7 @@ def archive_session(engine, session, now):
     if session.harness == "oc":
         updated = session.obs.updated if session.obs is not None else None
         noted = read_archived(state_dir)
-        noted[session.key] = updated if isinstance(updated, (int, float)) and not isinstance(updated, bool) else now
+        noted[session.key] = updated if isinstance(updated, (int, float)) and not isinstance(updated, bool) and updated else now
         write_json(archived_path(state_dir), noted)
     engine.sessions.pop(session.key, None)
     engine.tracker.set_known_keys(engine.known_keys(), engine.tracker.known_pr_keys())
