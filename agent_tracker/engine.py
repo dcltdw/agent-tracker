@@ -38,6 +38,7 @@ class Step:
     session, obs      the Session and this poll's Observation of it
     ctx, now, config, calendar   the poll's context, clock, settings and business calendar
     first             True at the session's first sight
+    was_done          the session was already done when this poll began
     state, since      the state and wait start the engine acts on: they start as the facts' own and an earlier phase may
                       change them (the background wait of R-ENG-31 ff. makes a running session count as waiting)
     new_wait          a wait began at this poll (set by the `wait` phase)
@@ -49,6 +50,7 @@ class Step:
         self.engine, self.ctx, self.session, self.obs, self.first = engine, ctx, session, obs, first
         self.now, self.config, self.calendar = ctx.now, ctx.config, ctx.calendar
         self.state, self.since = obs.state, obs.since
+        self.was_done = session.mem.lifecycle == "done"   # done before this poll (R-ENG-85: it does not take `ended`)
         self.new_wait = self.wait_ended = False
         self.waited = None
 

@@ -96,6 +96,6 @@ def finish(step):
     """The state seen at this poll is remembered for the next one (R-ENG-85). Last, so that a phase that raises leaves
     the previous state and the same transition is found again at the next poll."""
     mem = step.session.mem
-    if mem.lifecycle == "done" and step.state == "ended":
+    if step.was_done and step.state == "ended":
         return                                   # a done session does not take `ended` (R-ENG-85)
     mem.last_state = step.state
