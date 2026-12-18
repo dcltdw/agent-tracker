@@ -32,8 +32,9 @@ under `~/.agent-tracker`. Some features send text to outside tools, each of whic
   The installer picks the first of `$AGENT_TRACKER_PYTHON`, `/opt/homebrew/bin/python3`,
   `/usr/local/bin/python3`, `/usr/bin/python3`, `/opt/homebrew/bin/python3.15` and
   `/usr/local/bin/python3.15` that reports 3.15 or newer. Set `AGENT_TRACKER_PYTHON` to the path of
-  another interpreter to make it the first choice. The helper commands below need that same Python:
-  run them as `python3.15 ~/.agent-tracker/app/bin/<name>` if `python3` on your PATH is older.
+  another interpreter to make it the first choice. The Python helper commands below
+  (`agent-state`, `briefing`, `standup`) start under any Python 3 and re-run themselves with the same
+  candidate list; if none is 3.15 or newer they print one line saying so and exit 1.
 - Claude Code, started at least once. Optional: OpenCode, `gh` (logged in) for pull requests,
   `acli` for ticket details.
 
