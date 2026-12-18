@@ -99,7 +99,7 @@ class Result(NamedTuple):
     error: str = ""
 
 
-def _background(title, body):
+def notify_silently(title, body):
     """Send a silent notification without holding anything up (R-MOD-22, R-ENG-57)."""
     def send():
         notify.send_one(notify.cut(title, notify.TITLE_LIMIT), notify.cut(body, notify.BODY_LIMIT), "")
@@ -124,7 +124,7 @@ class Briefing:
         st.error = RESTART_ERROR
         if st.attempts >= MAX_ATTEMPTS:
             st.status, st.next_attempt_at = "failed", None
-            _background(FAILED_TITLE, RESTART_ERROR)
+            notify_silently(FAILED_TITLE, RESTART_ERROR)
         else:
             st.status, st.next_attempt_at = "retry", clock.now() + RETRY_SECONDS
         self._save()

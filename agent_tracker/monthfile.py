@@ -22,6 +22,11 @@ _DAY_HEADING = re.compile(r"## (\d{4}-\d\d-\d\d)(?!\w)")           # Unicode dig
 _TIMED_BULLET = re.compile(r"- (\d\d):(\d\d)(?!\w)")                # R-LOG-10
 
 
+def day_heading(line):
+    """The match of a day heading (R-LOG-04) at the start of `line`, or None; group 1 is the date text."""
+    return _DAY_HEADING.match(line)
+
+
 def timed_bullet(line):
     """The match of a timed bullet (R-LOG-10) at the start of `line`, or None."""
     return _TIMED_BULLET.match(line)

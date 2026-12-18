@@ -11,7 +11,6 @@ from typing import NamedTuple
 
 from . import clock, monthfile
 
-_DAY_HEADING = re.compile(r"## (\d{4}-\d\d-\d\d)(?!\w)")
 _UPDATED = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2}) +(\d{1,2}):(\d{1,2})$", re.ASCII)
 
 
@@ -44,7 +43,7 @@ def log_lines(worklog_dir, start, end):
         text = monthfile.read_month(os.path.join(worklog_dir, "%04d-%02d.md" % (year, month)))
         date = None
         for line in (text or "").split("\n"):
-            heading = _DAY_HEADING.match(line)
+            heading = monthfile.day_heading(line)
             if heading:
                 date = heading.group(1)
                 continue

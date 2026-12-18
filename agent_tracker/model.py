@@ -20,11 +20,13 @@ import math
 import os
 import signal
 import subprocess
+import threading
 from typing import Any, NamedTuple
 
 CLAUDE_PLACES = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 DEFAULT_PATH = "/usr/bin:/bin"
 LOG_TEXT_LIMIT = 300
+REAP_SECONDS = 5
 NOT_FOUND = "claude not found (set claude_path in config.json)"
 
 
@@ -90,7 +92,7 @@ def _one_line(text, limit=LOG_TEXT_LIMIT):
 
 def _timeout(config):
     seconds = config.briefing_timeout_seconds
-    if isinstance(seconds, float) and not math.isfinite(seconds):
+    if not math.isfinite(seconds) or seconds > threading.TIMEOUT_MAX:
         return None
     return max(seconds, 0)
 
@@ -123,8 +125,14 @@ def call(config, text, prefix, emit):
         out, err = proc.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill(proc)
-        proc.communicate()
+        try:
+            proc.communicate(timeout=REAP_SECONDS)       # a grandchild that left the group may hold the pipes
+        except subprocess.TimeoutExpired:
+            pass
         raise ModelError("timed out after %ds" % int(timeout)) from None
+    except BaseException:
+        _kill(proc)
+        raise
     if proc.returncode != 0:
         message = err.decode("utf-8", "replace").strip()[:LOG_TEXT_LIMIT]
         if message:
