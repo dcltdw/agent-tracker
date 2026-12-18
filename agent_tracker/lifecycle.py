@@ -3,6 +3,7 @@
 A step phase is `fn(step)` (see engine.Step); the engine runs the phases of `Engine.phases` in order for every session
 that was read at this poll. This module holds the core ones, in the order they are registered:
 
+  files         the session's new log lines and changed record are handed to the work log (R-ENG-43, R-ENG-45)
   done_request  a finish request (done.json) or an ended process makes the session done (R-ENG-13, R-ENG-36, R-ENG-37)
   wait          records when a wait begins and ends (R-ENG-10, R-ENG-14 recording, R-ENG-16, R-ENG-30) and measures it
   first_sight   what a session met for the first time gets instead of alerts (R-ENG-11, R-ENG-12)
@@ -11,17 +12,24 @@ that was read at this poll. This module holds the core ones, in the order they a
 and the helpers `mark_done` and `flag_orphan`, the single places those transitions happen (so work added to them, such
 as the work-log hand-off of a done session, reaches every path that gets there).
 """
-from . import business
+from . import business, handoff
 
 ORPHAN_GONE_REASON = "process exited without SessionEnd"
 
 
-def mark_done(step):
-    """The session becomes done now, without an alert (R-ENG-36). `done_at` is set once. The button (R-ENG-38) and the
-    OpenCode drop (R-ENG-65) go through here too, so the work-log hand-off of R-ENG-42 belongs here."""
-    mem = step.session.mem
+def set_done(session, now, batch):
+    """The session is done at `now` and its final entry is queued on `batch` (R-ENG-42). The caller has taken the
+    session's log lines and record into the batch first, so the entry comes after them (R-LOG-16)."""
+    mem = session.mem
     mem.lifecycle = "done"
-    mem.done_at = step.now
+    mem.done_at = now
+    handoff.finished(batch, session, now)
+
+
+def mark_done(step):
+    """The session becomes done now, without an alert (R-ENG-36). `done_at` is set once. A finish request, an ended
+    process and the OpenCode drop (R-ENG-65) go through here; the Done button calls `set_done` itself."""
+    set_done(step.session, step.now, step.ctx.data["worklog"])
 
 
 def flag_orphan(step, reason):
@@ -47,6 +55,12 @@ def is_active(session):
 
 
 # -- phases ------------------------------------------------------------------------------------------------------------
+
+def files(step):
+    """What the session wrote since the last poll goes to the work log first: its log lines, then its record (R-ENG-42,
+    R-ENG-43, R-ENG-45). Runs before everything that can make the session done, so the final entry comes last."""
+    handoff.take_files(step.engine, step.ctx.data["worklog"], step.session, step.now)
+
 
 def done_request(step):
     mem = step.session.mem

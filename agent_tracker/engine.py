@@ -18,7 +18,7 @@ facts they had and are not stepped (R-ENG-86, R-ENG-103).
 """
 import os
 
-from . import alerts, collect_claude, lifecycle, notify, rows
+from . import alerts, archive, collect_claude, commands, handoff, lifecycle, notify, rows
 from .fsutil import read_json, write_json
 from .memory import Memory
 from .session import Session
@@ -65,8 +65,9 @@ class Engine:
         self.collectors = []                # (name, fn(ctx) -> Collection)
         self.phases = []                    # (name, fn(step))
         self.add_collector("cc", collect_claude.collect)
-        for name, fn in (("done_request", lifecycle.done_request), ("wait", lifecycle.wait),
-                         ("first_sight", lifecycle.first_sight), ("finish", lifecycle.finish)):
+        self.worklog = handoff.WorkLog()    # where the work-log stage attaches (handoff.py)
+        for name, fn in (("files", lifecycle.files), ("done_request", lifecycle.done_request),
+                         ("wait", lifecycle.wait), ("first_sight", lifecycle.first_sight), ("finish", lifecycle.finish)):
             self.add_phase(name, fn)
         self.add_phase("background", alerts.background, before="wait")
         self.add_phase("restart", alerts.restart, after="wait")
@@ -76,9 +77,11 @@ class Engine:
         tracker.on_poll("collect", self.collect)
         tracker.on_poll("step", self.step)
         tracker.on_poll("act", notify.send_poll)
+        tracker.on_poll("act", self.deliver_worklog, locked=True)
         tracker.on_poll("persist", self.persist)
         tracker.contribute_snapshot(rows.contributor(self))
         tracker.on_request_snapshot(rows.finalise_waits(tracker))
+        commands.register(self)
 
     # -- extension points
     def add_collector(self, name, fn):
@@ -141,6 +144,7 @@ class Engine:
     def collect(self, ctx):
         ctx.data["collections"] = {}
         ctx.data["actions"] = []
+        ctx.data["worklog"] = handoff.Batch()
         for name, fn in self.collectors:
             ctx.data["collections"][name] = fn(ctx)
 
@@ -154,9 +158,11 @@ class Engine:
                     continue
                 first = session is None          # nothing held for this folder: first sight (R-ENG-10)
                 if obs.stale:
-                    # facts frozen (R-ENG-64/102): only title and summary follow the files; no phase runs
+                    # facts frozen (R-ENG-64/102): only title and summary follow the files and the log lines are
+                    # still taken; no phase runs
                     if session is not None and session.obs is not None:
                         session.obs.title, session.obs.summary = obs.title, obs.summary
+                        handoff.take_lines(self, ctx.data["worklog"], session)
                     continue
                 if first:
                     session = Session(key)
@@ -167,7 +173,21 @@ class Engine:
                 for _name, fn in self.phases:
                     fn(step)
                 self.sessions[key] = session
+        self.age_out(ctx.now, ctx.config.done_retention_hours)
         self.tracker.set_known_keys(self.known_keys(), self.tracker.known_pr_keys())
+
+    def age_out(self, now, retention_hours):
+        """R-ENG-41: a done session leaves when `retention_hours` of wall-clock time have passed since `done_at`. Every
+        session is looked at, also those whose facts can no longer be read, whose harness failed to collect or whose
+        facts are frozen (R-ENG-64, R-ENG-86)."""
+        for session in list(self.sessions.values()):
+            mem = session.mem
+            if mem.lifecycle == "done" and mem.done_at is not None and now - mem.done_at >= retention_hours * 3600:
+                archive.archive_session(self, session, now)
+
+    def deliver_worklog(self, ctx):
+        """Act phase (locked): the poll went through, so what it collected for the work log is handed over."""
+        self.worklog.deliver(self, ctx.data["worklog"])
 
     def persist(self, ctx):
         for session in self.sessions.values():

@@ -6,7 +6,7 @@ Registered by the engine around the core phases of lifecycle.py:
   background  before `wait`: a running session stopped with background work out becomes "waiting" once
               `background_wait_minutes` have passed since the Stop (R-ENG-31 to R-ENG-35)
   restart     after `wait`: a still-waiting session whose `since` moved on ran between two polls (R-ENG-17)
-  wake        after `restart`: a flagged session seen running is active again (R-ENG-24)
+  wake        after `restart`: a flagged, parked or done session seen running is active again (R-ENG-24, R-ENG-28, R-ENG-40)
   alerts      after `first_sight`: first alert, orphan flag and reminder (R-ENG-14 to R-ENG-27, R-ENG-95, R-ENG-96, R-ENG-99)
 
 The alerts are Actions (`step.act("alert", ...)`) that notify.send_poll sends once the poll has not failed.
@@ -41,10 +41,18 @@ def restart(step):
 
 
 def wake(step):
-    """R-ENG-24: a flagged session seen running is active again, its reason and orphan clock cleared."""
+    """A session seen running after a poll that saw it in another state: a flagged one is active again with its reason
+    and orphan clock cleared (R-ENG-24), a parked one is unparked (R-ENG-28), a done one is active again with `done_at`
+    cleared and its priority kept (R-ENG-40). This runs after `done_request`, so a finish request that arrives together
+    with the run is first seen at the next poll (R-ENG-92)."""
     mem = step.session.mem
-    if step.wait_ended and mem.lifecycle == "orphan":
+    if not step.wait_ended:
+        return
+    if mem.lifecycle == "orphan":
         mem.lifecycle, mem.orphan_reason, mem.orphan_restart_at = "active", "", None
+    elif mem.lifecycle == "done":
+        mem.lifecycle, mem.done_at, mem.orphan_reason = "active", None, ""
+    mem.parked = False
 
 
 def _viewed(step):

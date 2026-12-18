@@ -5,7 +5,7 @@ Later tasks register behaviour with the Router; nothing here knows what a sessio
     router.get("/api/state", fn)            exact GET path -> fn(request) -> Response
     router.get_prefix("/background", fn)    GET path prefix (dashboard stage)
     router.post_fixed("/api/tabs/compact", fn)   step 4 of the POST pipeline: no key, no body read by the pipeline
-    router.post_keyed("session", fn)        steps 5-7 are done by postpipe; fn(request, key, action) -> Response
+    router.post_keyed("session", fn)        steps 5-9 are done by postpipe; fn(request, key, action, body) -> Response
 
 `Request.tracker` gives a handler the Tracker (lock, config, snapshot). Handlers run on the HTTP server's threads: take
 `tracker.lock` for anything that touches engine state.
@@ -65,7 +65,8 @@ class Router:
         self._post_fixed[path] = fn
 
     def post_keyed(self, kind, fn):
-        """`kind` is `session` or `pr`; fn(request, key, action) runs after the pipeline's steps 1 to 7."""
+        """`kind` is `session`, `pr` or `release-notes`; fn(request, key, action, body) runs after the pipeline's steps 1
+        to 9 (body: the parsed JSON object; key and action are None for release-notes) and owns step 10."""
         self._post_keyed[kind] = fn
 
     def keyed_handler(self, kind) -> Optional[Callable]:
