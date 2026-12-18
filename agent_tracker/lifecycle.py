@@ -32,6 +32,16 @@ def flag_orphan(step, reason):
     mem.orphan_reason = reason
 
 
+def flag_if_waited_too_long(step, waited):
+    """Flag the session when `waited` business seconds reach `orphan_business_hours` (R-ENG-12, R-ENG-22); True when it
+    was flagged. The one place the reason text is made."""
+    hours = step.config.orphan_business_hours
+    if not business.waited_at_least(waited, hours):
+        return False
+    flag_orphan(step, "no reply after %s business hours" % business.hours_text(hours))
+    return True
+
+
 def is_active(session):
     return session.mem.lifecycle == "active"
 
@@ -87,9 +97,8 @@ def first_sight(step):
         return
     if step.state == "gone":
         flag_orphan(step, ORPHAN_GONE_REASON)
-    elif step.state == "waiting" and step.waited is not None \
-            and business.waited_at_least(step.waited, config.orphan_business_hours):
-        flag_orphan(step, "no reply after %s business hours" % business.hours_text(config.orphan_business_hours))
+    elif step.state == "waiting" and step.waited is not None:
+        flag_if_waited_too_long(step, step.waited)
 
 
 def finish(step):

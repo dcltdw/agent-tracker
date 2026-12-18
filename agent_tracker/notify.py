@@ -91,7 +91,7 @@ def send_one(title, body, sound):
     try:
         proc = subprocess.Popen(osascript_argv(title, body, sound), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
+    except (OSError, ValueError):      # also a NUL or a lone surrogate in the text: one failed notification
         return
     try:
         proc.wait(timeout=RUN_SECONDS)
@@ -112,7 +112,7 @@ def batch(alerts):
         return pairs
     word = "alerts" if any(a.data.get("pr") for a in ordered) else "agents"
     names = "; ".join(title for title, _body in pairs[:3])
-    return [("%d %s need you" % (len(pairs), word), "%s; and %d more" % (names, len(pairs) - 3))]
+    return [("%d %s need you" % (len(pairs), word), cut("%s; and %d more" % (names, len(pairs) - 3), BODY_LIMIT))]
 
 
 def send_poll(ctx):
@@ -120,7 +120,7 @@ def send_poll(ctx):
     actions = ctx.data.get("actions", [])
     sound = ctx.config.notification_sound
     for title, body in batch([a for a in actions if a.kind == "alert"]):
-        send_one(title, body, sound)
+        send_one(cut(title, TITLE_LIMIT), cut(body, BODY_LIMIT), sound)
     for a in actions:
         if a.kind == "digest":
-            send_one(a.data["title"], a.data["body"], sound)
+            send_one(cut(a.data["title"], TITLE_LIMIT), cut(a.data["body"], BODY_LIMIT), sound)

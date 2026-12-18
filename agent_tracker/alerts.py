@@ -84,8 +84,7 @@ def alerts(step):
             mem.alerted_at = step.now
             mem.reminders_sent = max(0, due)                            # the reminders already due are counted
             first_sent = True
-    if business.waited_at_least(_orphan_waited(step), config.orphan_business_hours):      # R-ENG-22, R-ENG-23
-        lifecycle.flag_orphan(step, "no reply after %s business hours" % business.hours_text(config.orphan_business_hours))
+    if lifecycle.flag_if_waited_too_long(step, _orphan_waited(step)):                     # R-ENG-22, R-ENG-23
         _alert(step, "orphan")
         return
     if first_sent:
