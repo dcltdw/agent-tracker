@@ -1,0 +1,65 @@
+---
+name: agent-state
+description: "Use in every top-level Claude Code or OpenCode session (never a subagent) to report to the agent tracker: a short title and summary once the task is understood, the summary again at milestones, one work-log line per accomplishment, a release-note sentence when a PR merges, and done when the user confirms the task is finished or says /done."
+---
+
+# Agent state
+
+Top-level sessions only. If you are a subagent (you were started by another agent to do part of its work), do nothing
+here: the session that started you reports for the whole task.
+
+The agent tracker shows every session on a dashboard and builds a work log from what sessions report. It only knows
+what you tell it, so report as you go. Reporting is cheap; a failed call must never stop you.
+
+## How to report
+
+| Harness | How |
+|---|---|
+| OpenCode | Call the tools `agent_state_title`, `agent_state_summary`, `agent_state_log`, `agent_state_record`, `agent_state_done` (and `agent_state_release_note`, see the Release note row). No key needed. `/done` does the same as `agent_state_done`. |
+| Claude Code | Run `@AGENT_STATE@ <title\|summary\|log\|done> <key> "<text>"` via Bash. The key (`cc-<session id>`) is in the `SessionStart` context line "Agent-tracker key: …". If you can't see that line, skip reporting rather than guess a key. |
+| Record (Claude Code) | Run `@AGENT_STATE@ record <key> - <<'EOF' … EOF` via Bash, with the record between the heredoc lines. The heredoc must be quoted (`'EOF'`) so `$` and backticks survive. The `-` means "read the text from stdin". In OpenCode, call `agent_state_record`. |
+| Release note | Run `@AGENT_STATE@ release-note <key> <TICKET> "<sentence>"` via Bash. In OpenCode, call `agent_state_release_note`. |
+
+Agent-tracker key: in Claude Code it is the `cc-<session id>` shown in the `SessionStart` context. OpenCode needs no
+key.
+
+## What to report
+
+- **Title.** At most 80 characters. A short name for the task. Set it once you understand the task, and again only if
+  the task changes.
+- **Summary.** One or two sentences. Write it once the task is understood, then update it at milestones; each call
+  overwrites the last. Describe the real task, not the wording of the prompt.
+- **Log.** One past-tense line per accomplishment, ≤ 40 words ("Fixed the widget loader so it retries once."). Never
+  progress chatter ("Looking at the code"), housekeeping, or secrets.
+- **Record.** The durable account of the work, written as a file with frontmatter and a short body:
+  - `weight`: `major` (≤ 450 words) or `normal` (≤ 120 words). Sessions that were only housekeeping write no record;
+    their log lines are enough.
+  - `outcome`: one of `shipped`, `partial`, `abandoned`, `finding`, `in-progress`.
+  - `tickets`, `repos` and `prs` are optional lists, e.g. `tickets: [PROJ-123]`. Ticket keys look like `PROJ-123`.
+  - The body follows the closing `---`. Its first sentence is the headline, so make it stand alone. The whole record
+    is at most 6000 characters.
+  - Update the record before you mark the session done.
+
+  ```
+  ---
+  weight: normal
+  outcome: shipped
+  tickets: [ECHO-123]
+  repos: [testorg/widgets]
+  prs: [testorg/widgets#12]
+  ---
+  Fixed the widget loader so it retries once. The loader gave up on the first timeout; it now retries one time
+  before reporting the failure.
+  ```
+
+- **Release note.** One plain sentence per merged ticket, under about 25 words, with no PR numbers or links. A refused
+  note says why on stderr: fix it and send it again.
+- **Done.** Only when the user confirms the task is finished or says `/done`, and after the record is current.
+
+## Never
+
+- Park, prioritise or delete a session. Those are the user's decisions on the dashboard.
+- Touch another session's files or report under another session's key.
+- Block on a failed call. If a report is refused or fails, carry on with the task.
+- Resend a refused record unchanged: it says what is wrong (`record not saved:` and one reason per line); fix it and
+  send it again.
