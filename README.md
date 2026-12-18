@@ -99,3 +99,7 @@ and leaves your data and everything else in your settings alone. The program fil
 `./make-dist.sh` writes `dist/agent-tracker-<VERSION>.tgz` from the committed state of the
 repository (it refuses to run while tracked files have uncommitted changes). Files marked
 `export-ignore` in `.gitattributes` are left out of the archive.
+
+## License
+
+GNU General Public License v3.0. See [LICENSE](LICENSE).
