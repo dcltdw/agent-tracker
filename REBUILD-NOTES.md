@@ -2,11 +2,10 @@
 
 ## Progress
 
-- Stages done: 1, 2, 3 (Tasks 1–9: foundation, hook, agent-state + skill, OpenCode plugin, engine,
-  alerts/notifications, parking/done/POST, OpenCode collector, tab labels).
-- Current stage: 4 (work log). Next task: 10 (month file, entries, records).
-- Checkpoint after stage 3 (test_00–03, 470 tests): remaining failures need the work log (stage 4),
-  the PR watcher (stage 5) or `bin/standup`/`bin/briefing` (stage 6).
+- Stages done: 1–5 (Tasks 1–13: storage, session inputs, engine, work log + digest, PR watcher).
+- Current stage: 6 (model features). Next task: 14 (model call + morning briefing).
+- Remaining failures before stage 6: test_01 tests reading `bin/standup`/`bin/briefing`, test_04
+  "Pick up here" tests (need the briefing), one test_04 dashboard test (stage 7).
 - SDD ledger (git-ignored, the detailed record): `.superpowers/sdd/README/progress.md`.
 
 ## Deviations from the spec
