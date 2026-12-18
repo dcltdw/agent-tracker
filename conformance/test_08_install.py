@@ -747,12 +747,12 @@ class BackgroundQuestion(InstallCase):
     def backgrounds(self):
         return sorted(n for n in os.listdir(self.w.app) if n.startswith("background."))
 
-    def upgrade(self, before, *bg, kept=True):
+    def upgrade(self, before, *bg):
         """Install with --yes from src1, run `before(app)`, then install from src2 answering keep, then `bg`."""
         self.ensure_home()
         self.yes(src=self.src("src1"))
         before(self.w.app)
-        answers = ([""] if kept else []) + list(bg) + [""] * 10
+        answers = [""] + list(bg) + [""] * 10
         p = self.install("--no-launchd", src=self.src("src2"), stdin="\n".join(answers) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         return p
@@ -766,7 +766,7 @@ class BackgroundQuestion(InstallCase):
     def test_it_is_asked_last_with_the_no_picture_wording_and_a_blank_answer_adds_none(self):
         """Rules: R-INS-107, R-INS-108"""
         p = self.fresh("")
-        in_order(self, p.stdout, ["Notification sound [", BG_PROMPT])
+        in_order(self, p.stdout, ["Notification sound [", BG_PROMPT, "Settings: wrote "])
         self.assertNotIn("is installed.", p.stdout)
         self.assertEqual(self.backgrounds(), [])
         self.assertNotIn("Background image:", p.stdout)
@@ -824,13 +824,14 @@ class BackgroundQuestion(InstallCase):
         os.chmod(locked, 0)
         self.addCleanup(os.chmod, locked, 0o600)
         good = self.picture("good.png", PNG)
-        p = self.fresh(missing, folder, text, locked, good)
+        as_root = os.geteuid() == 0                      # root reads `locked` fine, so it is left out of the answers
+        p = self.fresh(missing, folder, text, *([] if as_root else [locked]), good)
         reasons = ["no file at '%s'" % missing, "no file at '%s'" % folder,
                    "'%s' is not a PNG, JPEG, WebP or GIF image" % text]
-        if os.geteuid() != 0:
+        if not as_root:
             reasons.append("cannot read '%s'" % locked)
         in_order(self, p.stdout, ["That doesn't look right (%s). Try again.\n" % r for r in reasons])
-        self.assertEqual(p.stdout.count(BG_PROMPT), len(reasons) + 1 + (os.geteuid() == 0))
+        self.assertEqual(p.stdout.count(BG_PROMPT), len(reasons) + 1)
         self.assertEqual(self.backgrounds(), ["background.png"])
         self.assertEqual(read_bytes(os.path.join(self.w.app, "background.png")), PNG)
 
@@ -894,15 +895,27 @@ class BackgroundQuestion(InstallCase):
 
     def test_the_installed_picture_itself_can_be_named_as_the_answer(self):
         """Rules: R-INS-110"""
-        self.home()
-        self.yes(src=self.src("src1"))
-        mine = os.path.join(self.w.app, "background.png")
-        with open(mine, "wb") as f:
+        self.ensure_home()
+        src = self.src("srcbg")
+        with open(os.path.join(src, "background.png"), "wb") as f:
             f.write(PNG)
-        p = self.install("--no-launchd", src=self.src("src1"), stdin="\n".join(["", mine] + [""] * 10) + "\n")
+        mine = os.path.join(self.w.app, "background.png")     # the live app's own picture, once installed
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + [mine, "y"]) + "\n")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("doesn't look right", p.stdout)
+        self.assertIn("Background image: copied background.png to %s\n" % mine, p.stdout)
         self.assertEqual(self.backgrounds(), ["background.png"])
         self.assertEqual(read_bytes(mine), PNG)
+
+    def test_a_new_path_removes_a_live_picture_of_another_format(self):
+        """Rules: R-INS-110"""
+        self.ensure_home()
+        src = self.src("srcbg")
+        with open(os.path.join(src, "background.jpg"), "wb") as f:
+            f.write(JPG)
+        p = self.install("--no-launchd", src=src, stdin="\n".join(BG_FRONT + [self.picture("n.png", PNG), "y"]) + "\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.backgrounds(), ["background.png"])
 
     def test_a_failed_removal_or_copy_is_reported_noted_and_the_install_goes_on(self):
         """Rules: R-INS-110, R-INS-81"""

@@ -1,17 +1,17 @@
 """The optional dashboard background picture: the installer's last question of step 4 (R-INS-107 to R-INS-110)."""
 import os
 
-from .install_files import BACKGROUNDS
+from .install_files import BACKGROUNDS, picture_in
+from .fsutil import write_atomic
 from .install_ui import ask, say
 
 
 def installed_picture(app, previous):
     """R-INS-107: the first of the five names that is a file, in the live app, else in `app.prev`; its name or None."""
     for folder in (app, previous):
-        if folder:
-            for name in BACKGROUNDS:
-                if os.path.isfile(os.path.join(folder, name)):
-                    return name
+        name = picture_in(folder) if folder else None
+        if name:
+            return name
     return None
 
 
@@ -74,8 +74,7 @@ def apply_picture(ctx, source, ext, shown):
         return
     remove_backgrounds(ctx)
     try:
-        with open(dest, "wb") as f:
-            f.write(data)
+        write_atomic(dest, data, 0o644)
     except OSError as exc:
         _failed(ctx, "copy", dest, exc)
         return
