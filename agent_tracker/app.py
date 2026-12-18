@@ -25,6 +25,7 @@ import traceback
 
 from . import clock, paths, routes, statedir, testmode
 from .config import load_config
+from .engine import Engine
 from .log import log
 from .poll import PHASES, PollContext
 from .server import Router, start_server
@@ -70,6 +71,7 @@ class Tracker:
         self._session_keys = frozenset()
         self._pr_keys = frozenset()
         self._last_error = None
+        self.engine = Engine(self)        # the sessions and their step each poll (engine.py)
 
     # -- extension points
     def on_startup(self, fn):

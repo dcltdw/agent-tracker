@@ -1,0 +1,94 @@
+"""The per-session step phases this stage owns, and the transitions later phases share.
+
+A step phase is `fn(step)` (see engine.Step); the engine runs the phases of `Engine.phases` in order for every session
+that was read at this poll. This module holds the core ones, in the order they are registered:
+
+  done_request  a finish request (done.json) or an ended process makes the session done (R-ENG-13, R-ENG-36, R-ENG-37)
+  wait          records when a wait begins and ends (R-ENG-10, R-ENG-14 recording, R-ENG-16, R-ENG-30) and measures it
+  first_sight   what a session met for the first time gets instead of alerts (R-ENG-11, R-ENG-12)
+  finish        remembers the state seen this poll (`last_state`, R-ENG-85)
+
+and the helpers `mark_done` and `flag_orphan`, the single places those transitions happen (so work added to them, such
+as the work-log hand-off of a done session, reaches every path that gets there).
+"""
+from . import business
+
+ORPHAN_GONE_REASON = "process exited without SessionEnd"
+
+
+def mark_done(step):
+    """The session becomes done now, without an alert (R-ENG-36). `done_at` is set once. The button (R-ENG-38) and the
+    OpenCode drop (R-ENG-65) go through here too, so the work-log hand-off of R-ENG-42 belongs here."""
+    mem = step.session.mem
+    mem.lifecycle = "done"
+    mem.done_at = step.now
+
+
+def flag_orphan(step, reason):
+    """The session is flagged for cleanup with `reason` (R-ENG-12, R-ENG-22, R-ENG-26). The caller decides whether an
+    orphan alert goes with it."""
+    mem = step.session.mem
+    mem.lifecycle = "orphan"
+    mem.orphan_reason = reason
+
+
+def is_active(session):
+    return session.mem.lifecycle == "active"
+
+
+# -- phases ------------------------------------------------------------------------------------------------------------
+
+def done_request(step):
+    mem = step.session.mem
+    request = step.obs.done_request
+    if request is not None and request > mem.done_seen_ts and mem.lifecycle in ("active", "orphan"):
+        mem.done_seen_ts = request
+        mark_done(step)
+    if step.obs.state == "ended" and mem.lifecycle in ("active", "orphan"):
+        mark_done(step)
+
+
+def wait(step):
+    """Wait bookkeeping against the state of the previous poll (`last_state`). Phases after this one read `step.state`
+    (the state the engine acts on, which may differ from the facts' state, see engine.Step) and set `step.new_wait` /
+    `step.wait_ended`; `step.waited` is the business time waited so far (None when not waiting)."""
+    mem = step.session.mem
+    previous = mem.last_state
+    if step.state == "waiting":
+        if previous != "waiting":
+            mem.waiting_since = step.since if step.since is not None else step.now
+            mem.alerted_at = None
+            mem.reminders_sent = 0
+            step.new_wait = True
+    elif step.state == "running":
+        if previous != "running":
+            mem.waiting_since = None
+            mem.alerted_at = None
+            mem.reminders_sent = 0
+            step.wait_ended = not step.first
+    # any other state (gone, ended, one this stage does not know) leaves the wait as it is (R-ENG-30, R-ENG-05)
+    if step.state == "waiting" and mem.waiting_since is not None:
+        step.waited = business.business_seconds(step.calendar, mem.waiting_since, step.now)
+
+
+def first_sight(step):
+    """R-ENG-11, R-ENG-12: no alert; the reminders already due are counted as sent, and a long wait or a gone process
+    flags the session for cleanup at once. (R-ENG-10: nothing here sends, and the wait began at the facts' `since`.)"""
+    if not step.first:
+        return
+    s, mem, config = step.session, step.session.mem, step.config
+    if step.state == "waiting" and step.waited is not None:
+        mem.reminders_sent = max(0, business.reminders_due(step.waited, config.reminder_business_hours))
+    if not is_active(s) or mem.parked:
+        return
+    if step.state == "gone":
+        flag_orphan(step, ORPHAN_GONE_REASON)
+    elif step.state == "waiting" and step.waited is not None \
+            and business.waited_at_least(step.waited, config.orphan_business_hours):
+        flag_orphan(step, "no reply after %s business hours" % business.hours_text(config.orphan_business_hours))
+
+
+def finish(step):
+    """The state seen at this poll is remembered for the next one (R-ENG-85). Last, so that a phase that raises leaves
+    the previous state and the same transition is found again at the next poll."""
+    step.session.mem.last_state = step.state
