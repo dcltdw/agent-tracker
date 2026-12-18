@@ -7,8 +7,8 @@ Structure (all of it runs inside the Tracker's poll, see poll.py):
   step    (locked)    for every session a collection read: build a `Step` and run the session phases in order
                       (`Engine.phases`, extended with `add_phase`). Sessions are `Session` objects in `engine.sessions`.
                       A phase that wants something done outside the lock (a notification, a tab title, a work-log entry)
-                      appends an `Action` with `step.act(kind, **data)`; the act phase of a later task consumes
-                      `ctx.data["actions"]`.
+                      appends an `Action` with `step.act(kind, **data)`; notify.send_poll (the act phase) sends the
+                      alerts among `ctx.data["actions"]`.
   persist (locked)    each session's tracker.json is written when it differs from what the engine holds.
   publish             the snapshot contributor in rows.py builds `sessions` and `waiting_count`.
 
@@ -18,7 +18,7 @@ facts they had and are not stepped (R-ENG-86, R-ENG-103).
 """
 import os
 
-from . import collect_claude, lifecycle, rows
+from . import alerts, collect_claude, lifecycle, notify, rows
 from .fsutil import read_json, write_json
 from .memory import Memory
 from .session import Session
@@ -68,9 +68,14 @@ class Engine:
         for name, fn in (("done_request", lifecycle.done_request), ("wait", lifecycle.wait),
                          ("first_sight", lifecycle.first_sight), ("finish", lifecycle.finish)):
             self.add_phase(name, fn)
+        self.add_phase("background", alerts.background, before="wait")
+        self.add_phase("restart", alerts.restart, after="wait")
+        self.add_phase("wake", alerts.wake, after="restart")
+        self.add_phase("alerts", alerts.alerts, after="first_sight")
         tracker.on_startup(self.load)
         tracker.on_poll("collect", self.collect)
         tracker.on_poll("step", self.step)
+        tracker.on_poll("act", notify.send_poll)
         tracker.on_poll("persist", self.persist)
         tracker.contribute_snapshot(rows.contributor(self))
         tracker.on_request_snapshot(rows.finalise_waits(tracker))
