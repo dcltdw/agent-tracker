@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.superpowers/
+local.json
+local-banned.txt
+.DS_Store
