@@ -180,7 +180,7 @@ The steps of a full install, in this order (each is specified below):
 - **R-INS-56** When `opencode` is found, the installer creates the symbolic link `~/.config/opencode/plugins/agent-tracker` to `<app>/opencode-plugin` (making the folders) and prints `OpenCode plugin: linked <link path>`. It does so also when the questions are skipped.
 - **R-INS-57** A link that already points at `<app>/opencode-plugin` prints `OpenCode plugin: already linked`; a link that points at another agent tracker's `opencode-plugin` folder (a path containing `agent-tracker`) is replaced.
 - **R-INS-58** Anything else at that path is left alone: `OpenCode plugin: <link path> exists and is not ours; left alone` is printed and the note `OpenCode plugin was not linked: <link path> already exists` is added.
-- **R-INS-59** When `opencode` is not found, or the answer to `Track OpenCode sessions?` is no (also when `opencode` is found), no link is made and nothing about the plugin is printed.
+- **R-INS-59** When `opencode` is not found, or the answer to `Track OpenCode sessions?` is no (also when `opencode` is found), no link is made and nothing about the plugin is printed (the restart line of R-INS-80 aside).
 - **R-INS-106** The `opencode` key of `config.json` (R-STO-94) is set by the installer: the answer to `Track OpenCode sessions?` when the questions are asked (yes is `true`, no is `false`, and a yes links the plugin only when `opencode` is found); with `--yes` and no kept config, `true` when `opencode` is found and `false` when it is not. A kept config (R-INS-28) is not asked again and its `opencode` key is kept as it is (a missing key means on): on such a run the plugin is linked when `opencode` is found and the kept config's `opencode` is not `false`.
 
 ### launchd

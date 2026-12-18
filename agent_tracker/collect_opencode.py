@@ -2,10 +2,10 @@
 
 Each poll the tracker asks OpenCode for its sessions with `opencode api get <path>` (one process per request) and turns
 the answers into facts: `<state dir>/oc-<id>/facts.json` (written here, at the end of a poll that went through) and one
-Observation per session for the engine. Runs in the unlocked collect phase and touches no engine state except `engine.oc_logged_reason` (the failure last
-logged, R-SES-81): what it needs to
-remember between polls (the prompt and reply a session already has, the `updated` time last seen) is read back from the
-facts files, which is also what a restart starts from.
+Observation per session for the engine. Runs in the unlocked collect phase and touches no engine state except
+`engine.oc_logged_reason` (the failure last logged, R-SES-81): what it needs to remember between polls (the prompt and
+reply a session already has, the `updated` time last seen) is read back from the facts files, which is also what a
+restart starts from.
 
 A poll has two parts with two kinds of failure:
   `_gather`   the requests, up to the pieces the later steps need (ids, directories, the shape of the lists). A failed
