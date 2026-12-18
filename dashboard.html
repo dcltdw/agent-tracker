@@ -6,7 +6,148 @@
 <title>Agents</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A4%94%3C/text%3E%3C/svg%3E">
 <style>
-body { background: url(/background) no-repeat center center / cover fixed; }
+/* ===== palette: light by default, dark when the browser prefers it (R-DSH-110, R-DSH-112) ===== */
+:root {
+  color-scheme: light dark;
+  --bg: #fafafa; --fg: #1d1d1f; --muted: #6b6b70; --card: #fff; --line: #d8d8dc;
+  --high: #c62828; --medium: #b26a00; --low: #2e7d32; --accent: #0b5fff;
+  --warn-bg: #ffe08a; --warn-fg: #000; --ci-bad: #b71c1c;
+  --pr-approved: #00897b; --pr-changes: #c2185b; --pr-ci_failed: #e0a800;
+  --pr-ci_approved: #ff1493; --pr-awaiting: #5e35b1; --pr-draft: #78909c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618; --fg: #ececf0; --muted: #9a9aa3; --card: #222226; --line: #3a3a40;
+    --accent: #6ea0ff; --ci-bad: #ff8a80;
+    --pr-approved: #26a69a; --pr-changes: #f06292; --pr-ci_failed: #ffca28;
+    --pr-ci_approved: #ff5cb8; --pr-awaiting: #9575cd; --pr-draft: #b0bec5;
+  }
+}
+
+/* ===== page, header and tracker messages ===== */
+body {
+  margin: 0;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--fg);
+  background: var(--bg) url(/background) no-repeat center center / cover fixed;
+}
+header {
+  display: flex; align-items: baseline; gap: 16px;
+  padding: 12px 20px; border-bottom: 1px solid var(--line);
+}
+h1 { font-size: 18px; margin: 0; }
+#meta { color: var(--muted); font-size: 12px; }
+#paused {
+  background: #d000d0; color: #fff; font-weight: 700; font-size: 18px; line-height: 1.2;
+  padding: 1px 10px; border-radius: 6px;
+}
+#paused:empty { display: none; }
+.banner { padding: 8px 20px; font-weight: 600; background: var(--warn-bg); color: var(--warn-fg); }
+.pr-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 8px 20px; background: #ffd400; color: #000; font-weight: 600; border-bottom: 1px solid #000;
+}
+.pr-banner a { color: #000; text-decoration: underline; }
+.pr-banner .pr-title { font-weight: 400; flex: 1 1 200px; }
+.pr-banner button { background: #fff; color: #000; border-color: #000; }
+
+/* ===== layout: one column, two from 1500px (R-DSH-117, R-DSH-118) ===== */
+#layout { display: grid; grid-template-columns: minmax(0, 1fr); }
+main, aside { padding: 12px 20px 60px; }
+main { max-width: 1100px; }
+@media (min-width: 1500px) {
+  #layout { grid-template-columns: minmax(0, 1100px) minmax(380px, 1fr); }
+  aside { max-width: none; }
+}
+aside { min-width: 0; max-width: 1100px; }
+
+/* ===== sections and their heading marks (R-DSH-124) ===== */
+section { margin-top: 22px; }
+h2 {
+  font-size: 13px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px;
+  padding-left: 8px; border-left: 4px solid var(--line);
+}
+h2 .when { text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--muted); }
+section.high h2 { border-left-color: var(--high); }
+section.medium h2 { border-left-color: var(--medium); }
+section.low h2 { border-left-color: var(--low); }
+section.cleanup h2 { border-left-color: #8e24aa; }
+section.briefing h2, section.standup h2, section.release h2 { border-left-color: var(--accent); }
+section.g-approved h2 { border-left-color: var(--pr-approved); }
+section.g-changes h2 { border-left-color: var(--pr-changes); }
+section.g-ci_failed h2 { border-left-color: var(--pr-ci_failed); }
+section.g-awaiting h2 { border-left-color: var(--pr-awaiting); }
+section.g-draft h2 { border-left-color: var(--pr-draft); }
+
+/* ===== rows ===== */
+.row {
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 8px;
+}
+.row.waiting { border-left: 5px solid var(--accent); }
+.row.done { opacity: .55; }
+.row.pr { border-left: 5px solid var(--c); }
+.row.pr.g-approved { --c: var(--pr-approved); }
+.row.pr.g-changes { --c: var(--pr-changes); }
+.row.pr.g-ci_failed { --c: var(--pr-ci_failed); }
+.row.pr.g-awaiting { --c: var(--pr-awaiting); }
+.row.pr.g-draft { --c: var(--pr-draft); }
+.row.pr.ci-approved { --c: var(--pr-ci_approved); }
+.row.pr.alerting { outline: 2px solid var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
+.row.pr a { color: var(--accent); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.title { font-weight: 600; flex: 1 1 300px; }
+.row.pr .title { flex: 1 1 120px; }
+.line { margin-top: 4px; }
+.row.briefing .line b, .row.standup .line b { font-weight: 600; color: var(--accent); }
+
+/* ===== text ===== */
+.empty { color: var(--muted); font-size: 12px; padding: 4px 8px; }
+.needs { color: var(--fg); }
+.dim { color: var(--muted); font-size: 12px; }
+.ci-failed { color: var(--ci-bad); font-weight: 700; }
+code {
+  font-size: 12px; font-family: ui-monospace, Menlo, monospace;
+  background: rgba(127, 127, 127, .15); padding: 1px 4px; border-radius: 4px;
+}
+details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+details pre {
+  white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; font-family: ui-monospace, Menlo, monospace;
+  max-height: 200px; overflow: auto;
+}
+
+/* ===== controls (R-DSH-126) ===== */
+button, select, input {
+  font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--card); color: var(--fg);
+}
+button, select { padding: 2px 8px; cursor: pointer; }
+input.ref { padding: 2px 6px; width: 7em; }
+.actions { margin-top: 6px; display: flex; gap: 6px; }
+button:hover { border-color: var(--accent); }
+button.danger:hover { border-color: var(--high); color: var(--high); }
+
+/* ===== badges and state text ===== */
+.badge { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.badge.tab {
+  display: inline-block; box-sizing: border-box; min-width: 1.5em; padding: 1px 4px; text-align: center;
+  font-weight: 700; color: #000; border-color: transparent; cursor: pointer;
+}
+.badge.tab.running { background: #64b5f6; }
+.badge.tab.waiting { background: #ffd400; }
+.badge.tab.idle { background: #d0d0d4; }
+.state { font-size: 12px; color: var(--muted); }
+.state.wait { color: var(--fg); font-weight: 600; }
+
+/* ===== divider and cards ===== */
+.divider {
+  display: flex; align-items: center; gap: 10px; margin: 10px 0;
+  color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+}
+.divider::before, .divider::after { content: ""; flex-grow: 1; border-top: 1px solid var(--line); }
+.rn { margin: 4px 0; }
+.rn-key { font-size: 12px; font-family: ui-monospace, Menlo, monospace; margin-right: 8px; }
+.rn-note { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
 </style>
 </head>
 <body>
@@ -15,7 +156,519 @@ body { background: url(/background) no-repeat center center / cover fixed; }
 <div id="pr-banner"></div>
 <div id="layout"><main id="main"></main><aside id="prs"></aside></div>
 <script>
-/* Placeholder: Task 18 writes the real page. */
+/* ===== small helpers ===== */
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = text;
+  return e;
+}
+
+// Seconds as "<m>m", "<h>h <m>m" or "<d>d <h>h", rounded down (R-DSH-46); null shows as nothing.
+function duration(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  const m = Math.floor(seconds / 60);
+  const h = Math.floor(m / 60);
+  if (h >= 24) return Math.floor(h / 24) + "d " + (h % 24) + "h";
+  if (h > 0) return h + "h " + (m % 60) + "m";
+  return m + "m";
+}
+
+function dayText(date) {
+  return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+function clockText(date) {
+  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+// A time of the briefing: the clock alone on the browser's current day, else the day and the clock (R-DSH-90).
+function stamp(epoch) {
+  const d = new Date(epoch * 1000);
+  return (d.toDateString() === new Date().toDateString() ? "" : dayText(d) + " ") + clockText(d);
+}
+
+function commentCount(n, capped) {
+  return n + (capped ? "+" : "") + " new comment" + (n === 1 && !capped ? "" : "s");
+}
+
+// A link to a pull request; only a lower-case http(s) URL gets an href (R-DSH-72).
+function prLink(item) {
+  const a = el("a", null, item.repo + "#" + item.number);
+  if (typeof item.url === "string" && /^https?:\/\//.test(item.url)) {
+    a.href = item.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+  }
+  return a;
+}
+
+/* ===== requests that change something (R-DSH-53) ===== */
+function postOptions(body) {
+  return {
+    method: "POST",
+    headers: { "X-Agent-Tracker": "1", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+// Looks at an answer: true for a success, else shows "<prefix><error or status>" and gives false.
+function answered(res, prefix) {
+  return res.json().catch(() => null).then(data => {
+    if (res.ok) return true;
+    window.alert(prefix + (data && data.error ? data.error : res.status));
+    return false;
+  });
+}
+
+function sessionAction(key, action, body) {
+  return fetch("/api/session/" + encodeURIComponent(key) + "/" + action, postOptions(body))
+    .then(res => answered(res, "Action failed: "))
+    .then(() => refresh());
+}
+
+function dismissEntry(entry) {
+  return fetch("/api/pr/" + encodeURIComponent(entry.key) + "/dismiss", postOptions({ dimension: entry.dimension }))
+    .then(res => answered(res, "Dismiss failed: "))
+    .then(() => refresh());
+}
+
+function saveRef(repo, input, button) {
+  button.disabled = true;
+  return fetch("/api/release-notes/prod", postOptions({ repo: repo, ref: input.value.trim() }))
+    .then(res => answered(res, "Could not save: "))
+    .then(() => {
+      button.disabled = false;
+      if (document.activeElement) document.activeElement.blur();
+      return refresh();
+    });
+}
+
+// Renumber and the two Refresh buttons: disabled while the request is out; a refusal enables them again.
+function postWithButton(path, button, prefix) {
+  button.disabled = true;
+  return fetch(path, postOptions({}))
+    .then(res => answered(res, prefix))
+    .then(ok => {
+      if (!ok) button.disabled = false;
+      return refresh();
+    });
+}
+
+function changeTab(session) {
+  const current = String(session.tab_no);
+  const answer = window.prompt("New number for tab " + current + " (a tab that already has it swaps with this one):", current);
+  if (answer === null) return;
+  const text = answer.trim();
+  if (text === "" || text === current) return;
+  const number = Number(text);
+  if (!Number.isInteger(number) || number < 1) {
+    window.alert("The tab number must be a whole number of 1 or more.");
+    return;
+  }
+  sessionAction(session.key, "tab", { tab_no: number });
+}
+
+function copyButton(textOf) {
+  const b = el("button", null, "Copy");
+  b.addEventListener("click", () => {
+    if (navigator.clipboard) Promise.resolve(navigator.clipboard.writeText(textOf())).catch(() => {});
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy"; }, 1200);
+  });
+  return b;
+}
+
+function actionButton(label, onClick, cls) {
+  const b = el("button", cls, label);
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/* ===== agent rows (R-DSH-40 to R-DSH-56) ===== */
+const openPrompts = new Set();   // keys of rows whose original prompt the user has opened
+const SESSION_SECTIONS = [
+  ["high", "High"], ["medium", "Medium"], ["low", "Low"],
+  ["cleanup", "Needs cleanup approval"], ["parked", "Parked"],
+];
+
+function tabClass(s) {
+  if (s.parked || s.lifecycle === "done" || s.lifecycle === "orphan") return "idle";
+  return s.state === "running" ? "running" : "waiting";
+}
+
+function stateText(s) {
+  let t = s.state;
+  if (typeof s.kind === "string" && s.kind !== "") t += " · " + s.kind;
+  if (s.state === "waiting" && s.business_wait_seconds !== null && s.business_wait_seconds !== undefined) {
+    t += " · " + duration(s.business_wait_seconds) + " business";
+    if (s.wall_wait_seconds !== null && s.wall_wait_seconds !== undefined) t += " (" + duration(s.wall_wait_seconds) + " wall)";
+  }
+  return t;
+}
+
+function sessionRow(s) {
+  const waiting = s.state === "waiting" && s.section !== "done";
+  const row = el("div", "row" + (waiting ? " waiting" : "") + " " + s.section);
+  const top = el("div", "top");
+  if (["high", "medium", "low", "parked"].includes(s.section)) {
+    const select = el("select");
+    for (const [value, label] of [["high", "High"], ["medium", "Medium"], ["low", "Low"]]) {
+      const option = el("option", null, label);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = s.priority;
+    select.addEventListener("change", () => {
+      const priority = select.value;
+      select.blur();
+      sessionAction(s.key, "priority", { priority: priority });
+    });
+    top.append(select);
+  }
+  if (s.tab_no > 0) {
+    const tab = el("span", "badge tab " + tabClass(s), String(s.tab_no));
+    tab.title = "Terminal tab label: look for the tab showing this number. Click to change it.";
+    tab.addEventListener("click", () => changeTab(s));
+    top.append(tab);
+  }
+  top.append(el("span", "badge", s.harness === "oc" ? "OpenCode" : "Claude Code"));
+  top.append(el("span", "title", s.title));
+  top.append(el("span", s.state === "waiting" ? "state wait" : "state", stateText(s)));
+  row.append(top);
+
+  if (s.orphan_reason) row.append(el("div", "line dim", "Flagged: " + s.orphan_reason));
+  if (s.summary) row.append(el("div", "line", s.summary));
+  if (s.state === "waiting" && s.needs) {
+    const chars = [...s.needs];
+    const needs = el("div", "line needs");
+    needs.append(el("strong", null, "Needs: "), chars.length > 300 ? chars.slice(0, 299).join("") + "…" : s.needs);
+    row.append(needs);
+  }
+  if (s.prompt) {
+    const details = el("details");
+    details.open = openPrompts.has(s.key);
+    details.addEventListener("toggle", () => {
+      if (details.open) openPrompts.add(s.key); else openPrompts.delete(s.key);
+    });
+    details.append(el("summary", null, "Original prompt"), el("pre", null, s.prompt));
+    row.append(details);
+  }
+  const where = el("div", "line dim");
+  where.append(s.dir + "  ", el("code", null, s.resume), " ", copyButton(() => s.resume));
+  row.append(where);
+
+  const buttons = [];
+  if (s.section === "high" || s.section === "medium" || s.section === "low") {
+    buttons.push(actionButton("Park", () => sessionAction(s.key, "park", {})));
+    buttons.push(actionButton("Done", () => sessionAction(s.key, "done", {})));
+  } else if (s.section === "parked") {
+    buttons.push(actionButton("Unpark", () => sessionAction(s.key, "unpark", {})));
+    buttons.push(actionButton("Done", () => sessionAction(s.key, "done", {})));
+  } else if (s.section === "cleanup") {
+    buttons.push(actionButton("Mark done", () => sessionAction(s.key, "done", {})));
+    buttons.push(actionButton("Keep", () => sessionAction(s.key, "keep", {})));
+    buttons.push(actionButton("Delete", () => sessionAction(s.key, "delete", {}), "danger"));
+  }
+  if (buttons.length) {
+    const actions = el("div", "actions");
+    actions.append(...buttons);
+    row.append(actions);
+  }
+  return row;
+}
+
+function sessionSection(name, label, sessions) {
+  const rows = sessions.filter(s => s.section === name);
+  const section = el("section", name);
+  section.append(el("h2", null, label + " (" + rows.length + ")"));
+  if (rows.length === 0) section.append(el("div", "empty", "Nothing here."));
+  const dividing = name === "high" || name === "medium" || name === "low";
+  let sawWaiting = false;
+  let divided = false;
+  for (const s of rows) {
+    if (dividing && s.state === "waiting") sawWaiting = true;
+    else if (dividing && sawWaiting && !divided) {
+      section.append(el("div", "divider", "Active sessions"));
+      divided = true;
+    }
+    section.append(sessionRow(s));
+  }
+  return section;
+}
+
+/* ===== the briefing and the recap (R-DSH-90 to R-DSH-96) ===== */
+function cardLine(text) {
+  const line = el("div", "line");
+  const m = /^- \*\*([^*]+)\*\*\s*([\s\S]*)$/.exec(text);
+  if (m) line.append(el("b", null, m[1]), " " + m[2]);
+  else line.append(text.startsWith("- ") ? text.slice(2) : text);
+  return line;
+}
+
+function refreshActions(running, path) {
+  const actions = el("div", "actions");
+  const button = actionButton("Refresh", () => postWithButton(path, button, "Refresh failed: "));
+  button.disabled = !!running;
+  actions.append(button);
+  return actions;
+}
+
+function briefingSection(b) {
+  const section = el("section", "briefing");
+  const h2 = el("h2", null, "Pick up here");
+  const written = b.written_at || 0;
+  const refreshed = b.refreshed_at || 0;
+  if (refreshed > written) h2.append(el("span", "when", " · refreshed " + stamp(refreshed)));
+  else if (written) h2.append(el("span", "when", " · written " + stamp(written)));
+  section.append(h2);
+  const row = el("div", "row briefing");
+  if (b.running) row.append(el("div", "line dim", "Writing the briefing…"));
+  if (b.error) row.append(el("div", "line needs", (b.status === "failed" ? "Briefing failed: " : "Last attempt failed: ") + b.error));
+  if (b.lines.length === 0 && !b.running && !b.error) row.append(el("div", "empty", "No briefing yet."));
+  for (const line of b.lines) row.append(cardLine(line));
+  row.append(refreshActions(b.running, "/api/briefing/refresh"));
+  section.append(row);
+  return section;
+}
+
+function standupSection(u) {
+  const section = el("section", "standup");
+  const h2 = el("h2", null, "Since last standup");
+  if (u.fresh && u.covers_from && u.ok_at) {
+    const from = new Date(u.covers_from * 1000);
+    h2.append(el("span", "when", " · since " + dayText(from) + " " + clockText(from) + " · " +
+      (u.refreshed ? "refreshed" : "written") + " " + clockText(new Date(u.ok_at * 1000))));
+  }
+  section.append(h2);
+  const row = el("div", "row standup");
+  if (u.running) row.append(el("div", "line dim", "Writing the recap…"));
+  if (u.error) row.append(el("div", "line needs", (u.status === "failed" ? "Recap failed: " : "Last attempt failed: ") + u.error));
+  if (u.fresh) {
+    if (u.jira_error) row.append(el("div", "line dim", "Epic grouping incomplete: " + u.jira_error));
+    if (u.lines.length === 0) row.append(el("div", "empty", "Nothing logged since the last standup."));
+    for (const line of u.lines) row.append(cardLine(line));
+  } else if (!u.running) {
+    row.append(el("div", "empty", u.business_day ? "Next recap at " + u.recap_time + "." : "No recap today (not a business day)."));
+  }
+  row.append(refreshActions(u.running, "/api/standup/refresh"));
+  section.append(row);
+  return section;
+}
+
+/* ===== the main column ===== */
+function buildMain(snap) {
+  const out = SESSION_SECTIONS.map(([name, label]) => sessionSection(name, label, snap.sessions));
+  if (snap.briefing.enabled) out.push(briefingSection(snap.briefing));
+  if (snap.standup.enabled) out.push(standupSection(snap.standup));
+  const done = snap.sessions.filter(s => s.section === "done");
+  if (done.length > 0) {
+    const section = el("section", "done");
+    section.append(el("h2", null, "Done (" + done.length + ")"));
+    for (const s of done) section.append(sessionRow(s));
+    out.push(section);
+  }
+  return out;
+}
+
+function buildTabs(sessions) {
+  const numbers = sessions.map(s => s.tab_no).filter(n => n > 0).sort((a, b) => a - b);
+  if (numbers.every((n, i) => n === i + 1)) return [];
+  const button = actionButton("Renumber tabs", () => postWithButton("/api/tabs/compact", button, "Renumber failed: "));
+  button.title = "Renumber the Terminal tabs " + numbers.join(", ") + " to 1–" + numbers.length + ", keeping their order";
+  return [button];
+}
+
+/* ===== the pull-request column (R-DSH-76 to R-DSH-89) ===== */
+const PR_GROUPS = [
+  ["approved", "Approved"], ["changes", "Changes requested"], ["ci_failed", "CI failed"],
+  ["awaiting", "Awaiting review"], ["draft", "Draft"],
+];
+const REVIEW_LABELS = new Map([["approved", "Approved"], ["changes", "Changes requested"], ["pending", "Awaiting review"]]);
+
+function prRow(pr, groupLabel, now) {
+  let cls = "row pr g-" + pr.group;
+  if (pr.group === "ci_failed" && !pr.draft && pr.review === "approved") cls += " ci-approved";
+  if (pr.alerting) cls += " alerting";
+  const row = el("div", cls);
+  const top = el("div", "top");
+  top.append(prLink(pr), el("span", "title", pr.title));
+  const review = pr.draft ? "Draft" : (REVIEW_LABELS.has(pr.review) ? REVIEW_LABELS.get(pr.review) : pr.review);
+  if (review !== groupLabel) top.append(el("span", "badge", review));
+  if (pr.ci_wait) top.append(el("span", "badge", "Waiting on CI"));
+  if (pr.new_comments > 0) top.append(el("span", "badge", commentCount(pr.new_comments, pr.new_comments_capped)));
+  row.append(top);
+  const closing = el("div", "line dim");
+  const age = now - pr.updated;
+  closing.append(el("span", pr.ci === "failed" ? "ci-failed" : null, "CI " + pr.ci),
+    " · updated " + (age < 60 ? "just now" : duration(age) + " ago"));
+  row.append(closing);
+  return row;
+}
+
+function releaseCard(card) {
+  const section = el("section", "release");
+  section.append(el("h2", null, card.name + ": not yet in prod"));
+  const row = el("div", "row");
+  const top = el("div", "top");
+  const input = el("input", "ref");
+  input.value = card.ref;
+  input.placeholder = "tag or commit";
+  input.setAttribute("aria-label", card.name + " prod ref");
+  const save = actionButton("Save", () => saveRef(card.repo, input, save));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") saveRef(card.repo, input, save);
+  });
+  top.append(el("span", "dim", "prod at"), input, save);
+  if (card.set_at) top.append(el("span", "dim", "set " + dayText(new Date(card.set_at * 1000))));
+  if (card.copy) top.append(copyButton(() => card.copy));
+  row.append(top);
+
+  if (card.error) row.append(el("div", "line ci-failed", card.error));
+  if (!card.ref) {
+    row.append(el("div", "empty", "Type the tag or commit prod runs, then Save."));
+  } else if (!card.loaded) {
+    if (!card.error) row.append(el("div", "empty", "Checking…"));
+  } else if (card.tickets.length === 0 && card.maintenance === 0) {
+    row.append(el("div", "empty", "Up to date with " + card.branch + "."));
+  } else {
+    const n = card.tickets.length;
+    row.append(el("div", "line dim", n + " ticket" + (n === 1 ? "" : "s") + " not yet in prod"));
+    for (const t of card.tickets) {
+      const rn = el("div", "rn");
+      rn.append(el("span", "rn-key", t.key), el("span", null, t.title + (t.reverted ? " (includes a revert)" : "")));
+      if (t.note) rn.append(el("div", "rn-note", t.note));
+      else rn.append(el("span", "badge", "no note"));
+      row.append(rn);
+    }
+    if (card.maintenance > 0) {
+      row.append(el("div", "line dim", "+ " + card.maintenance + " maintenance update" + (card.maintenance === 1 ? "" : "s")));
+    }
+    if (card.truncated) row.append(el("div", "line dim", "Showing the newest 250 commits; older ones in the range are not listed."));
+  }
+  section.append(row);
+  return section;
+}
+
+function buildPrs(snap) {
+  const out = [];
+  if (snap.pr_health.enabled) {
+    if (snap.prs.length === 0) {
+      out.push(el("div", "empty", "No open PRs"));
+    } else {
+      for (const [group, label] of PR_GROUPS) {
+        const rows = snap.prs.filter(p => p.group === group);
+        if (rows.length === 0) continue;
+        const section = el("section", "g-" + group);
+        section.append(el("h2", null, label + " (" + rows.length + ")"));
+        for (const pr of rows) section.append(prRow(pr, label, snap.now));
+        out.push(section);
+      }
+    }
+  }
+  for (const card of snap.release_notes) out.push(releaseCard(card));
+  return out;
+}
+
+/* ===== the PR banner (R-DSH-70 to R-DSH-74) ===== */
+const BANNER_LABELS = new Map([["approved", "✅ Approved"], ["changes", "✋ Changes requested"], ["ci_failed", "❌ CI failed"]]);
+
+function bannerLabel(entry) {
+  if (BANNER_LABELS.has(entry.kind)) return BANNER_LABELS.get(entry.kind);
+  if (entry.kind === "comments") {
+    return typeof entry.count === "number" ? "💬 " + commentCount(entry.count, entry.capped) : "💬 New comments";
+  }
+  return String(entry.kind);
+}
+
+function buildPrBanner(banner) {
+  return banner.map(entry => {
+    const div = el("div", "pr-banner");
+    if (entry.kind === "gh_unavailable") {
+      div.append(el("span", null, entry.message));
+      return div;
+    }
+    div.append(el("span", null, bannerLabel(entry)), prLink(entry), el("span", "pr-title", entry.title),
+      el("span", null, duration(entry.business_seconds) + " business"),
+      actionButton("Dismiss", () => dismissEntry(entry)));
+    return div;
+  });
+}
+
+/* ===== tracker messages (R-DSH-38, R-DSH-66) ===== */
+function buildAlerts(snap) {
+  const messages = [];
+  const last = snap.health.last_poll;
+  if (!last || snap.now - last > 30) messages.push("Tracker is not polling (last poll " + duration(snap.now - (last || 0)) + " ago).");
+  if (!snap.health.oc_reachable) {
+    messages.push("OpenCode service unreachable: " + (snap.health.oc_error || "unknown") + ". OpenCode state is frozen.");
+  }
+  for (const d of snap.digest) messages.push("Monthly digest due for " + d.label + ". Run: " + d.command);
+  return messages.map(m => el("div", "banner", m));
+}
+
+/* ===== drawing and polling (R-DSH-31 to R-DSH-34, R-DSH-100, R-DSH-102) ===== */
+let lastDrawn = null;   // the text of the last snapshot that was drawn whole
+
+function clockOf(snap) {
+  return new Date(snap.now * 1000).toLocaleTimeString();
+}
+
+function draw(snap) {
+  const main = buildMain(snap);
+  document.getElementById("main").replaceChildren(...main);
+  const tabs = buildTabs(snap.sessions);
+  document.getElementById("tabs").replaceChildren(...tabs);
+  const prs = buildPrs(snap);
+  document.getElementById("prs").replaceChildren(...prs);
+  const banner = buildPrBanner(snap.banner);
+  document.getElementById("pr-banner").replaceChildren(...banner);
+  const alerts = buildAlerts(snap);
+  document.getElementById("alerts").replaceChildren(...alerts);
+  document.title = (snap.banner.length > 0 ? "🔔 " : "") + (snap.waiting_count > 0 ? "(" + snap.waiting_count + ") " : "") + "Agents";
+  document.getElementById("meta").textContent = "updated " + clockOf(snap);
+}
+
+function pauseReason() {
+  const active = document.activeElement;
+  if (active && active.tagName === "SELECT") return "menu open";
+  if (active && active.tagName === "INPUT") return "typing";
+  const selection = window.getSelection();
+  if (selection && selection.toString() !== "") return "text selected";
+  return "";
+}
+
+function onSnapshot(snap) {
+  try {
+    const reason = pauseReason();
+    if (reason) {
+      document.getElementById("paused").textContent = "Updates paused: " + reason + ". Click elsewhere to resume.";
+      document.getElementById("meta").textContent = "updated " + clockOf(snap);
+      return;
+    }
+    document.getElementById("paused").textContent = "";
+    const text = JSON.stringify(snap);
+    if (text === lastDrawn) return;
+    draw(snap);
+    lastDrawn = text;
+  } catch (err) {
+    console.error("dashboard render failed", err);
+    let time;
+    try { time = clockOf(snap); } catch (e) { time = "Invalid Date"; }
+    document.getElementById("alerts").replaceChildren(
+      el("div", "banner", "The tracker is running, but this page failed to draw it: " + err + ". Details are in the browser console."));
+    document.getElementById("meta").textContent = "updated " + time + " (page error)";
+  }
+}
+
+function onUnreachable() {
+  document.getElementById("alerts").replaceChildren(el("div", "banner", "Cannot reach the tracker at this address. Is it running?"));
+}
+
+function refresh() {
+  return fetch("/api/state", { cache: "no-store" }).then(res => res.json()).then(onSnapshot, onUnreachable);
+}
+
+refresh();
+setInterval(refresh, 5000);
 </script>
 </body>
 </html>
