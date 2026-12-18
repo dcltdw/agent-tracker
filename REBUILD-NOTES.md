@@ -2,11 +2,10 @@
 
 ## Progress
 
-- Stages done: none yet.
-- Current stage: 1+2 (storage, session inputs).
-- Current failing tests: everything (no implementation yet).
-- Next task: Task 1 (foundation: config, state dir, atomic writes, test mode, `/api/health`).
-- SDD ledger (git-ignored): `.superpowers/sdd/README/progress.md`.
+- Tasks done: 1 foundation, 2 bin/cc-hook, 3 bin/agent-state + skill, 4 OpenCode plugin, 5 engine core A.
+- Current stage: 3 (engine). Next task: 6 (alerts, notifications, reminders, orphans, titles).
+- Stage 1–3 tests needing Tasks 6–9 and stages 4–6 still fail, as expected.
+- SDD ledger (git-ignored, the detailed record): `.superpowers/sdd/README/progress.md`.
 
 ## Deviations from the spec
 
