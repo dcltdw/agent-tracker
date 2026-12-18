@@ -141,16 +141,16 @@ class Release:
                 return error_response(400, problem)
             previous = self.prod.get(repo)
             self.prod[repo] = {"ref": ref, "set_at": clock.now()}
-            card = self.card_of(repo)
-            card.generation += 1
-            card.error, card.checked_at, card.result = "", None, None
-            self.next_due = 0.0
             if not self.write():
                 if previous is None:
                     del self.prod[repo]
                 else:
                     self.prod[repo] = previous
                 return error_response(500, "command failed: release-notes.json could not be written")
+            card = self.card_of(repo)
+            card.generation += 1
+            card.error, card.checked_at, card.result = "", None, None
+            self.next_due = 0.0
             tracker.publish_snapshot()
         return json_response(200, {"ok": True})
 

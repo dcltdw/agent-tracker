@@ -82,6 +82,31 @@ def view(program, key):
     return code, err.decode("utf-8", "replace"), out.decode("utf-8", "replace")
 
 
+MISSING, FAILED, ANSWERED = "missing", "failed", "answered"
+
+
+def answer(program, key):
+    """One lookup of `key` read as R-MOD-34, R-MOD-38, R-MOD-39: (ANSWERED, the JSON object), (MISSING, the output text) for
+    an issue that does not exist, or (FAILED, the reason)."""
+    try:
+        code, err, out = view(program, key)
+    except (OSError, ValueError, TimeoutError) as exc:
+        reason = "timed out after %ds" % ACLI_SECONDS if isinstance(exc, TimeoutError) else str(exc)
+        return FAILED, "acli failed to run: %s" % (" ".join(reason.split()) or type(exc).__name__)
+    if code != 0:
+        text = " ".join((err + " " + out).split())[:200]
+        if ISSUE_NOT_FOUND.search(text):
+            return MISSING, text
+        return FAILED, "acli exit %d: %s" % (code, text)
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return FAILED, "acli output was not JSON"
+    if not isinstance(data, dict):
+        return FAILED, "acli output was not an object"
+    return ANSWERED, data
+
+
 class _Asker:
     def __init__(self, config, cache, now, emit):
         self.config, self.cache, self.now, self.emit = config, cache, now, emit
@@ -111,29 +136,15 @@ class _Asker:
     def _answer(self, key):
         """The JSON object `acli` gives for `key`, None for "no such issue", or False for a failure (already recorded)."""
         self.calls += 1
-        try:
-            code, err, out = view(self.program, key)
-        except (OSError, ValueError, TimeoutError) as exc:
-            reason = "timed out after %ds" % ACLI_SECONDS if isinstance(exc, TimeoutError) else str(exc)
-            self._fail(key, "acli failed to run: %s" % (" ".join(reason.split()) or type(exc).__name__))
-            return False
-        if code != 0:
-            text = " ".join((err + " " + out).split())[:200]
-            if ISSUE_NOT_FOUND.search(text):
-                self.failures = 0
-                return None
-            self._fail(key, "acli exit %d: %s" % (code, text))
-            return False
-        try:
-            data = json.loads(out)
-        except ValueError:
-            self._fail(key, "acli output was not JSON")
-            return False
-        if not isinstance(data, dict):
-            self._fail(key, "acli output was not an object")
+        kind, value = answer(self.program, key)
+        if kind == MISSING:
+            self.failures = 0
+            return None
+        if kind == FAILED:
+            self._fail(key, value)
             return False
         self.failures = 0
-        return data
+        return value
 
     def resolve(self, key, follow=True):
         """(answered, epic) for `key`: from the cache or one `acli` call (R-MOD-35, R-MOD-36)."""

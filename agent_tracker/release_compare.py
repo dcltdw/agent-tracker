@@ -83,6 +83,8 @@ def summarise(data, projects):
         if message is None or message == "":
             maintenance += 1
             continue
+        if not isinstance(message, str):
+            raise Failure("unexpected gh result: commit message is %r" % (message,))     # R-MOD-74: not handled
         first = message.split("\n", 1)[0]
         found = epics.ticket_keys(first, projects)
         if not found:
@@ -110,5 +112,3 @@ def compare(host, repo, ref, branches, projects):
         return Compared("", branch, *summarise(data, projects))
     except Failure as exc:
         return Compared(str(exc))
-    except Exception as exc:                          # an answer the rules do not handle makes the comparison fail
-        return Compared("unexpected gh result: %s" % (exc,))

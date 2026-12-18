@@ -4,8 +4,6 @@ what `acli` says. Runs outside the engine lock, in the collect phase.
 `Titles(config, titles, now)` holds the stored `titles` (read only) and the entries stamped in this poll (`stamped`);
 `ask(keys)` looks up the keys that have no fresh title, newest first.
 """
-import json
-
 from . import clock, epics, model
 from .log import log
 
@@ -19,27 +17,12 @@ def fresh(entry, now):
     return now - entry["at"] < DAY
 
 
-def _reason(code, err, out):
-    text = " ".join((err + " " + out).split())[:200]
-    return text if epics.ISSUE_NOT_FOUND.search(text) else "acli exit %d: %s" % (code, text)
-
-
 def _summary(program, key):
-    """The title `acli` gives for `key` (possibly empty); a Failure text as ValueError."""
-    try:
-        code, err, out = epics.view(program, key)
-    except (OSError, ValueError, TimeoutError) as exc:
-        reason = "timed out after %ds" % epics.ACLI_SECONDS if isinstance(exc, TimeoutError) else str(exc)
-        raise ValueError("acli failed to run: %s" % (" ".join(reason.split()) or type(exc).__name__)) from None
-    if code != 0:
-        raise ValueError(_reason(code, err, out))
-    try:
-        data = json.loads(out)
-    except (ValueError, RecursionError):
-        raise ValueError("acli output was not JSON") from None
-    if not isinstance(data, dict):
-        raise ValueError("acli output was not an object")
-    fields = data.get("fields")
+    """The title `acli` gives for `key` (possibly empty); a failure is a ValueError with the reason for the log."""
+    kind, value = epics.answer(program, key)
+    if kind != epics.ANSWERED:
+        raise ValueError(value)
+    fields = value.get("fields")
     summary = fields.get("summary") if isinstance(fields, dict) else None
     return summary.strip() if isinstance(summary, str) else ""
 
