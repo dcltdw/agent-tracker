@@ -18,7 +18,7 @@ facts they had and are not stepped (R-ENG-86, R-ENG-103).
 """
 import os
 
-from . import alerts, archive, collect_claude, collect_opencode, commands, handoff, lifecycle, notify, rows
+from . import alerts, archive, collect_claude, collect_opencode, commands, handoff, lifecycle, notify, rows, tabs
 from .fsutil import read_json, write_json
 from .memory import Memory
 from .session import Session
@@ -85,6 +85,7 @@ class Engine:
         tracker.contribute_snapshot(rows.contributor(self))
         tracker.contribute_snapshot(lambda snapshot, ctx: snapshot["health"].update(self.oc_health))
         tracker.on_request_snapshot(rows.finalise_waits(tracker))
+        self.tabs = tabs.Tabs(self)      # terminal tab labels: its own poll hooks (tabs.py)
         commands.register(self)
 
     # -- extension points
