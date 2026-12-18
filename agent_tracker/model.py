@@ -105,6 +105,30 @@ def _kill(proc):
         proc.kill()
 
 
+def run_tool(argv, stdin_bytes, timeout, env, cwd):
+    """Run `argv` in its own session (and process group) with `stdin_bytes` on its standard input and return
+    (exit status, stdout bytes, stderr bytes). A call still running after `timeout` seconds (None: no limit) has its whole
+    process group killed and raises TimeoutError; a program that cannot be started raises OSError. Any other exception
+    kills the group too. Shared by the model call and the `acli` lookups."""
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd, start_new_session=True)
+    try:
+        out, err = proc.communicate(stdin_bytes, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill(proc)
+        try:
+            proc.communicate(timeout=REAP_SECONDS)       # a grandchild that left the group may hold the pipes
+        except subprocess.TimeoutExpired:
+            pass
+        proc.wait()
+        raise TimeoutError("timed out") from None
+    except BaseException:
+        _kill(proc)
+        proc.wait()
+        raise
+    return proc.returncode, out, err
+
+
 def call(config, text, prefix, emit):
     """Run `claude` once with `text` on its standard input and return its standard output (R-MOD-01 to R-MOD-08).
     Raises ModelError with the failure text; the log lines of R-MOD-07 and R-MOD-08 go to `emit`."""
@@ -115,32 +139,18 @@ def call(config, text, prefix, emit):
             "--no-session-persistence"]
     timeout = _timeout(config)
     try:
-        stdin = text.encode("utf-8")
-        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=tool_environment(program, {"AGENT_TRACKER_IGNORE": "1"}), cwd=home_folder(),
-                                start_new_session=True)
+        code, out, err = run_tool(argv, text.encode("utf-8"), timeout, tool_environment(program, {"AGENT_TRACKER_IGNORE": "1"}),
+                                  home_folder())
+    except TimeoutError:
+        raise ModelError("timed out after %ds" % int(timeout)) from None
     except (OSError, ValueError) as exc:         # UnicodeEncodeError is a ValueError
         emit("%s: could not run claude: %s" % (prefix, _one_line(repr(exc))))
         raise ModelError("could not run claude") from None
-    try:
-        out, err = proc.communicate(stdin, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill(proc)
-        try:
-            proc.communicate(timeout=REAP_SECONDS)       # a grandchild that left the group may hold the pipes
-        except subprocess.TimeoutExpired:
-            pass
-        proc.wait()
-        raise ModelError("timed out after %ds" % int(timeout)) from None
-    except BaseException:
-        _kill(proc)
-        proc.wait()
-        raise
-    if proc.returncode != 0:
+    if code != 0:
         message = err.decode("utf-8", "replace").strip()[:LOG_TEXT_LIMIT]
         if message:
-            emit("%s: claude exited %d: %s" % (prefix, proc.returncode, message))
-        raise ModelError("claude exited %d" % proc.returncode)
+            emit("%s: claude exited %d: %s" % (prefix, code, message))
+        raise ModelError("claude exited %d" % code)
     try:
         return out.decode("utf-8")
     except UnicodeDecodeError as exc:

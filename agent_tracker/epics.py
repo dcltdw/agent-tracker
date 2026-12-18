@@ -9,14 +9,12 @@ about each, and the cache `epics.json`. The lookups are made by the tracker thro
 import json
 import os
 import re
-import signal
-import subprocess
 from typing import NamedTuple
 
 from . import clock, model
 from .fsutil import read_json, write_json
 
-_KEY = re.compile(r"(?<!\w)[A-Z][A-Z0-9]+-[0-9]+(?!\w)")
+KEY = re.compile(r"(?<!\w)[A-Z][A-Z0-9]+-[0-9]+(?!\w)")
 _NOT_FOUND = re.compile(r"issue does not exist|issue not found|work ?item not found", re.I)
 ACLI_SECONDS = 20
 MAX_CALLS = 80
@@ -34,7 +32,7 @@ class Lookup(NamedTuple):
 def ticket_keys(text, projects):
     """The words `<PROJECT>-<number>` of `text` whose project is listed, each once, in the order first seen (R-MOD-33)."""
     keys = []
-    for found in _KEY.finditer(text):
+    for found in KEY.finditer(text):
         key = found.group()
         if key.rpartition("-")[0] in projects and key not in keys:
             keys.append(key)
@@ -59,7 +57,7 @@ class _Cache:
         """(True, epic or None) when a fresh entry answers `key`, else (False, None)."""
         entry = self.entries.get(key)
         if not (isinstance(entry, dict) and _number(entry.get("at")) and isinstance(entry.get("epic"), str)
-                and isinstance(entry.get("name", ""), str)):
+                and isinstance(entry.get("name") or "", str)):
             return False, None
         epic = entry["epic"]
         if now - entry["at"] >= (self.keep if epic else DAY):
@@ -76,29 +74,12 @@ def _level(issue):
     return kind.get("hierarchyLevel") if isinstance(kind, dict) else None
 
 
-def _run(program, key):
-    """(exit status, stderr text, stdout text) of one `acli` call, stopped after 20 seconds; raises OSError/TimeoutError."""
+def view(program, key):
+    """One `acli jira workitem view <key> --fields summary,parent,issuetype --json` call (R-MOD-34, R-MOD-76): (exit status,
+    stderr text, stdout text). Raises OSError when `program` cannot run and TimeoutError after 20 seconds."""
     argv = [program, "jira", "workitem", "view", key, "--fields", "summary,parent,issuetype", "--json"]
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=model.tool_environment(program), cwd=model.home_folder(), start_new_session=True)
-    try:
-        out, err = proc.communicate(timeout=ACLI_SECONDS)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            proc.kill()
-        try:
-            proc.communicate(timeout=model.REAP_SECONDS)
-        except subprocess.TimeoutExpired:
-            pass
-        proc.wait()
-        raise TimeoutError("timed out after %ds" % ACLI_SECONDS) from None
-    except BaseException:
-        proc.kill()
-        proc.wait()
-        raise
-    return proc.returncode, err.decode("utf-8", "replace"), out.decode("utf-8", "replace")
+    code, out, err = model.run_tool(argv, None, ACLI_SECONDS, model.tool_environment(program), model.home_folder())
+    return code, err.decode("utf-8", "replace"), out.decode("utf-8", "replace")
 
 
 class _Asker:
@@ -131,9 +112,10 @@ class _Asker:
         """The JSON object `acli` gives for `key`, None for "no such issue", or False for a failure (already recorded)."""
         self.calls += 1
         try:
-            code, err, out = _run(self.program, key)
+            code, err, out = view(self.program, key)
         except (OSError, ValueError, TimeoutError) as exc:
-            self._fail(key, "acli failed to run: %s" % (" ".join(str(exc).split()) or type(exc).__name__))
+            reason = "timed out after %ds" % ACLI_SECONDS if isinstance(exc, TimeoutError) else str(exc)
+            self._fail(key, "acli failed to run: %s" % (" ".join(reason.split()) or type(exc).__name__))
             return False
         if code != 0:
             text = " ".join((err + " " + out).split())[:200]
@@ -168,6 +150,8 @@ class _Asker:
             answered, epic = self._epic_of(key, data, follow)
             if not answered:
                 return False, None
+            if not follow and epic is None and _level(data.get("fields")) == -1:
+                return True, None            # a subtask met as a parent gives no epic and is not kept as such
         self.cache.put(key, epic, self.now)
         return True, epic
 
@@ -179,7 +163,7 @@ class _Asker:
             summary = fields.get("summary")
             return True, (own, summary if isinstance(summary, str) and summary else own)
         parent = fields.get("parent")
-        if not isinstance(parent, dict) or not isinstance(parent.get("key"), str):
+        if not isinstance(parent, dict) or not isinstance(parent.get("key"), str) or not parent["key"]:
             return True, None
         pfields = parent.get("fields")
         if _level(pfields) == 1:

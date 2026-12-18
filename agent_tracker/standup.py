@@ -13,71 +13,26 @@ state held here, never across the epic lookups (`acli`), the reading of the inpu
                                attempt (R-MOD-56)
 """
 import os
-import threading
 from typing import NamedTuple, Optional
 
-from . import clock, epics, model, notify, standup_input
-from .briefing import day_text, notify_silently
-from .fsutil import read_json, write_json
+from . import clock, epics, model, scheduled_run, standup_input
+from .fsutil import read_json
 from .log import log
+from .scheduled_run import day_text, notify_silently, number as _number
 from .server import error_response, json_response
 
-STATUSES = ("", "ok", "running", "retry", "failed", "skipped")
 RETRY_SECONDS = 300
 MAX_ATTEMPTS = 2
 FAILED_TITLE = "⚠️ Standup recap failed"
-RESTART_ERROR = "the tracker restarted during a run"
 
 SCHEDULED, REFRESH = "scheduled", "refresh"
 
 
-def _number(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-class State:
+class State(scheduled_run.State):
     """`standup.json` (01-storage.md Formats), read leniently (R-MOD-60)."""
-
-    def __init__(self):
-        self.attempts = 0
-        self.covers_from = None
-        self.day = ""
-        self.error = ""
-        self.error_at = None
-        self.jira_error = ""
-        self.lines = []
-        self.next_attempt_at = None
-        self.ok_at = None
-        self.refreshed = False
-        self.status = ""
-
-    @classmethod
-    def from_json(cls, data):
-        state = cls()
-        if not isinstance(data, dict):
-            return state
-        for name in ("covers_from", "day", "error", "error_at", "jira_error", "next_attempt_at", "ok_at"):
-            if name in data:
-                setattr(state, name, data[name])
-        if data.get("status") in STATUSES:
-            state.status = data["status"]
-        if isinstance(data.get("refreshed"), bool):
-            state.refreshed = data["refreshed"]
-        lines = data.get("lines")
-        if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
-            state.lines = list(lines)
-        attempts = data.get("attempts")
-        if isinstance(attempts, int) and not isinstance(attempts, bool):
-            state.attempts = attempts
-        elif isinstance(attempts, float) and attempts.is_integer():
-            state.attempts = int(attempts)
-        return state
-
-    def to_json(self):
-        return {"attempts": self.attempts, "covers_from": self.covers_from, "day": self.day, "error": self.error,
-                "error_at": self.error_at, "jira_error": self.jira_error, "lines": list(self.lines),
-                "next_attempt_at": self.next_attempt_at, "ok_at": self.ok_at, "refreshed": self.refreshed,
-                "status": self.status}
+    DEFAULTS = {"attempts": 0, "covers_from": None, "day": "", "error": "", "error_at": None, "jira_error": "",
+                "lines": [], "next_attempt_at": None, "ok_at": None, "refreshed": False, "status": ""}
+    BOOLS = ("refreshed",)
 
 
 class Job(NamedTuple):
@@ -110,23 +65,13 @@ class Standup:
         if not os.path.exists(self.path):
             return
         self.state = State.from_json(read_json(self.path, None))
-        st = self.state
-        if st.status != "running":
-            return
         now = clock.now()
-        st.error, st.error_at = RESTART_ERROR, now
-        if st.attempts >= MAX_ATTEMPTS:
-            st.status, st.next_attempt_at = "failed", None
-            notify_silently(FAILED_TITLE, RESTART_ERROR)
-        else:
-            st.status, st.next_attempt_at = "retry", now + RETRY_SECONDS
-        self._save()
+        if scheduled_run.convert_restart(self.state, now, MAX_ATTEMPTS, RETRY_SECONDS, FAILED_TITLE):
+            self.state.error_at = now
+            self._save()
 
     def _save(self):
-        try:
-            write_json(self.path, self.state.to_json())
-        except OSError as exc:
-            log("standup state write failed: %r" % (exc,))
+        scheduled_run.save(self.path, self.state, "standup")
 
     # -- the snapshot (R-MOD-57): made per request from the state held here
     def finalise(self, snapshot, now):
@@ -155,7 +100,7 @@ class Standup:
         st.status = "running"
         self.running = True
         self._save()
-        threading.Thread(target=self._work, args=(job,), daemon=True, name="standup").start()
+        scheduled_run.start_worker(self._work, job, "standup")
 
     def poll(self, ctx):
         """A scheduled run is due at the first poll of a working day at or after `standup_recap_time` that has no
@@ -166,17 +111,7 @@ class Standup:
         with self.tracker.lock:
             if self.running:
                 return
-            moment = clock.local_datetime(ctx.now)
-            if moment.hour * 60 + moment.minute < config.standup_recap_time.minutes:
-                return
-            if not ctx.calendar.is_working_day(moment.date()):
-                return
-            st = self.state
-            due = st.day != day_text(ctx.now)
-            if not due and st.status == "retry":
-                after = _number(st.next_attempt_at)
-                due = after is not None and ctx.now >= after
-            if due:
+            if scheduled_run.due(self.state, ctx.now, config.standup_recap_time.minutes, ctx.calendar):
                 self._begin(SCHEDULED, ctx.now, config, ctx.calendar)
 
     def refresh(self, req):
@@ -206,11 +141,8 @@ class Standup:
         return Result("ok", outcome.value, found.standup, answers.error)
 
     def _work(self, job):
-        try:
-            result = self._produce(job)
-        except Exception as exc:                         # nothing here is expected to raise; never lose the run
-            result = Result("fail", error="standup recap failed: %r" % (exc,))
-        self._finish(job, result)
+        scheduled_run.run_job(self._produce, self._finish, job,
+                              lambda exc: Result("fail", error="standup recap failed: %r" % (exc,)))
 
     def _finish(self, job, result):
         finished = clock.now()
@@ -238,7 +170,7 @@ class Standup:
             self.running = False
             self._save()
         if failed_for_good:
-            notify.send_one(notify.cut(FAILED_TITLE, notify.TITLE_LIMIT), notify.cut(result.error, notify.BODY_LIMIT), "")
+            notify_silently(FAILED_TITLE, result.error)
 
 
 def register(tracker):

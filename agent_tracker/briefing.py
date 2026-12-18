@@ -13,71 +13,25 @@ check of the output are `briefing_input`.
                                attempt (R-MOD-28)
 """
 import os
-import threading
-from typing import List, NamedTuple, Optional
+from typing import NamedTuple, Optional
 
-from . import briefing_input, clock, model, notify, rows, worklog
-from .fsutil import read_json, write_json
+from . import briefing_input, clock, model, rows, scheduled_run, worklog
+from .fsutil import read_json
 from .log import log
+from .scheduled_run import day_text, notify_silently, number as _number
 from .server import error_response, json_response
 
-STATUSES = ("", "ok", "running", "retry", "failed", "skipped")
 RETRY_SECONDS = 1800
 MAX_ATTEMPTS = 3
 FAILED_TITLE = "⚠️ Briefing failed"
-RESTART_ERROR = "the tracker restarted during a run"
 
 SCHEDULED, REFRESH_MORNING, REFRESH_AGAIN = "scheduled", "refresh-morning", "refresh-again"
 
 
-def _number(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def day_text(epoch):
-    moment = clock.local_datetime(epoch)
-    return "%04d-%02d-%02d" % (moment.year, moment.month, moment.day)
-
-
-class State:
+class State(scheduled_run.State):
     """`briefing.json` (01-storage.md Formats): ten members, read leniently (R-MOD-30)."""
-
-    def __init__(self):
-        self.attempts = 0
-        self.covers_from = None
-        self.day = ""
-        self.error = ""
-        self.lines: List[str] = []
-        self.next_attempt_at = None
-        self.refreshed_at = None
-        self.started_at = None
-        self.status = ""
-        self.written_at = None
-
-    @classmethod
-    def from_json(cls, data):
-        state = cls()
-        if not isinstance(data, dict):
-            return state
-        for name in ("covers_from", "day", "error", "next_attempt_at", "refreshed_at", "started_at", "written_at"):
-            if name in data:
-                setattr(state, name, data[name])
-        if data.get("status") in STATUSES:
-            state.status = data["status"]
-        lines = data.get("lines")
-        if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
-            state.lines = list(lines)
-        attempts = data.get("attempts")
-        if isinstance(attempts, int) and not isinstance(attempts, bool):
-            state.attempts = attempts
-        elif isinstance(attempts, float) and attempts.is_integer():
-            state.attempts = int(attempts)
-        return state
-
-    def to_json(self):
-        return {"attempts": self.attempts, "covers_from": self.covers_from, "day": self.day, "error": self.error,
-                "lines": list(self.lines), "next_attempt_at": self.next_attempt_at, "refreshed_at": self.refreshed_at,
-                "started_at": self.started_at, "status": self.status, "written_at": self.written_at}
+    DEFAULTS = {"attempts": 0, "covers_from": None, "day": "", "error": "", "lines": [], "next_attempt_at": None,
+                "refreshed_at": None, "started_at": None, "status": "", "written_at": None}
 
 
 class Job(NamedTuple):
@@ -99,13 +53,6 @@ class Result(NamedTuple):
     error: str = ""
 
 
-def notify_silently(title, body):
-    """Send a silent notification without holding anything up (R-MOD-22, R-ENG-57)."""
-    def send():
-        notify.send_one(notify.cut(title, notify.TITLE_LIMIT), notify.cut(body, notify.BODY_LIMIT), "")
-    threading.Thread(target=send, daemon=True).start()
-
-
 class Briefing:
     def __init__(self, tracker):
         self.tracker = tracker
@@ -118,22 +65,11 @@ class Briefing:
         if not os.path.exists(self.path):
             return
         self.state = State.from_json(read_json(self.path, None))
-        st = self.state
-        if st.status != "running":
-            return
-        st.error = RESTART_ERROR
-        if st.attempts >= MAX_ATTEMPTS:
-            st.status, st.next_attempt_at = "failed", None
-            notify_silently(FAILED_TITLE, RESTART_ERROR)
-        else:
-            st.status, st.next_attempt_at = "retry", clock.now() + RETRY_SECONDS
-        self._save()
+        if scheduled_run.convert_restart(self.state, clock.now(), MAX_ATTEMPTS, RETRY_SECONDS, FAILED_TITLE):
+            self._save()
 
     def _save(self):
-        try:
-            write_json(self.path, self.state.to_json())
-        except OSError as exc:
-            log("briefing state write failed: %r" % (exc,))
+        scheduled_run.save(self.path, self.state, "briefing")
 
     # -- the snapshot (R-MOD-29): made per request from the state held here
     def finalise(self, snapshot, now):
@@ -168,7 +104,7 @@ class Briefing:
         st.status = "running"
         self.running = True
         self._save()
-        threading.Thread(target=self._work, args=(job,), daemon=True, name="briefing").start()
+        scheduled_run.start_worker(self._work, job, "briefing")
 
     def poll(self, ctx):
         """A scheduled run is due at the first poll of a working day at or after `briefing_time` that has no morning run
@@ -179,17 +115,7 @@ class Briefing:
         with self.tracker.lock:
             if self.running:
                 return
-            moment = clock.local_datetime(ctx.now)
-            if moment.hour * 60 + moment.minute < config.briefing_time.minutes:
-                return
-            if not ctx.calendar.is_working_day(moment.date()):
-                return
-            st = self.state
-            due = st.day != day_text(ctx.now)
-            if not due and st.status == "retry":
-                after = _number(st.next_attempt_at)
-                due = after is not None and ctx.now >= after
-            if due:
+            if scheduled_run.due(self.state, ctx.now, config.briefing_time.minutes, ctx.calendar):
                 self._begin(SCHEDULED, ctx.now, config, ctx.calendar)
 
     def refresh(self, req):
@@ -224,11 +150,8 @@ class Briefing:
         return Result("ok", outcome.value, start)
 
     def _work(self, job):
-        try:
-            result = self._produce(job)
-        except Exception as exc:                         # nothing here is expected to raise; never lose the run
-            result = Result("fail", error="briefing failed: %r" % (exc,))
-        self._finish(job, result)
+        scheduled_run.run_job(self._produce, self._finish, job,
+                              lambda exc: Result("fail", error="briefing failed: %r" % (exc,)))
 
     def _finish(self, job, result):
         finished = clock.now()
@@ -266,7 +189,7 @@ class Briefing:
         if commit_error is not None:                                # R-MOD-84: the file keeps `running`, no retry follows
             log("briefing commit failed: %r" % (commit_error,))
         if failed_for_good:
-            notify.send_one(notify.cut(FAILED_TITLE, notify.TITLE_LIMIT), notify.cut(result.error, notify.BODY_LIMIT), "")
+            notify_silently(FAILED_TITLE, result.error)
 
 
 def register(tracker):

@@ -39,7 +39,6 @@ RECORD_LIMIT = 1500
 MAX_LINES, MAX_CHARACTERS = 12, 2000
 
 _NAMED_LINE = re.compile(r"- \*\*[^*]+:\*\* \S")
-_ANY_KEY = re.compile(r"(?<!\w)[A-Z][A-Z0-9]+-[0-9]+(?!\w)")
 _NUMBER = re.compile(r"(?<![\w&])#[0-9]+(?!\w)")
 
 
@@ -156,7 +155,7 @@ def checker(sections):
                 errors.append("line looks like a timed work-log entry: " + model.quoted(line))
             elif not _NAMED_LINE.match(line):
                 errors.append("line is not '- **Name:** text': " + model.quoted(line))
-            if _ANY_KEY.search(line):
+            if epics.KEY.search(line):
                 errors.append("line has a ticket key: " + model.quoted(line))
             if _NUMBER.search(line):
                 errors.append("line has a #number: " + model.quoted(line))
