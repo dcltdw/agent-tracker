@@ -5,7 +5,8 @@
   tracker.on_startup(fn)               fn(tracker) at startup step 3 (load shared state and tracker.json files), before the
                                        port is bound (R-STO-81, R-MOD-28, R-MOD-56, R-MOD-83)
   tracker.on_poll(phase, fn, locked)   work for the per-poll collect/step/act/persist sequence (see poll.py); act is
-                                       unlocked by default and locks around state itself
+                                       unlocked by default and runs AFTER persist and the snapshot; act functions
+                                       registered locked=True run before persist, under the lock
   tracker.contribute_snapshot(fn)      fn(snapshot, ctx) adds members to GET /api/state (see snapshot.py); runs under
                                        the lock at publish time and stores plain data
   tracker.on_request_snapshot(fn)      fn(snapshot, now): request-time finaliser run on a copy of the published snapshot
@@ -132,25 +133,24 @@ class Tracker:
         ctx = PollContext(self, config)
         for fn, locked in self._phases["collect"]:
             self._run(fn, ctx, locked)
-        # step, act and persist plus the snapshot are one critical section: a button handler never sees a half-applied
-        # poll. The lock is released only around functions registered with locked=False (they see state between phases).
-        self.lock.acquire()
-        try:
-            for phase in PHASES[1:]:
-                for fn, locked in self._phases[phase]:
-                    if locked:
-                        fn(ctx)
-                    else:
-                        self.lock.release()
-                        try:
-                            fn(ctx)
-                        finally:
-                            self.lock.acquire()
+        # One continuous hold of the lock: step, the locked act functions (work-log delivery), persist and the snapshot.
+        # Then the lock is released and the unlocked act functions run (notifications, tab labels): they see a finished
+        # poll, no button can interleave with a half-delivered one, and tracker.json is already written when a
+        # notification goes out. If a locked phase raises, no act function runs (R-ENG-97).
+        with self.lock:
+            for fn, locked in self._phases["step"]:
+                fn(ctx)
+            for fn, locked in self._phases["act"]:
+                if locked:
+                    fn(ctx)
+            for fn, locked in self._phases["persist"]:
+                fn(ctx)
             self.calendar = ctx.calendar
             self.last_poll = ctx.now
             self.publish_snapshot(ctx)
-        finally:
-            self.lock.release()
+        for fn, locked in self._phases["act"]:
+            if not locked:
+                fn(ctx)
 
     def _run(self, fn, ctx, locked):
         if locked:
