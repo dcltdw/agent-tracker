@@ -276,5 +276,30 @@ class Checker(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
 
 
+class StubBackground(unittest.TestCase):
+    def stub(self):
+        from harness.dashboard_stub import StubTracker
+        stub = StubTracker(b"<html></html>")
+        self.addCleanup(stub.close)
+        return stub
+
+    def test_background_is_404_until_one_is_set(self):
+        import urllib.error
+        import urllib.request
+        stub = self.stub()
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(stub.url + "background")
+        self.assertEqual(caught.exception.code, 404)
+
+    def test_a_set_background_is_served_with_its_type(self):
+        import urllib.request
+        stub = self.stub()
+        stub.set_background(b"\x89PNG fake", "image/png")
+        with urllib.request.urlopen(stub.url + "background") as r:
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.read(), b"\x89PNG fake")
+            self.assertEqual(r.headers["Content-Type"], "image/png")
+
+
 if __name__ == "__main__":
     unittest.main()
