@@ -347,5 +347,37 @@ class ReadmeSnapshot(unittest.TestCase):
         self.assertIn("carrotsandkale/", text)
 
 
+class ReadmeScreenshotArgs(unittest.TestCase):
+    def setUp(self):
+        import make_readme_screenshots as mrs
+        self.mrs = mrs
+
+    def test_background_type_by_extension(self):
+        for name, kind in (("a.png", "image/png"), ("a.jpg", "image/jpeg"), ("a.JPEG", "image/jpeg"),
+                           ("a.webp", "image/webp"), ("PAL.GIF", "image/gif")):
+            self.assertEqual(self.mrs.background_type(name), kind)
+
+    def test_unsupported_extension_stops(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.mrs.background_type("x.bmp")
+        self.assertIn("x.bmp", str(caught.exception))
+
+    def test_missing_or_folder_background_stops_before_chrome(self):
+        from unittest import mock
+        folder = os.path.join(tempfile.mkdtemp(), "pal.png")
+        os.mkdir(folder)
+        self.addCleanup(shutil.rmtree, os.path.dirname(folder), True)
+        for path in ("/nonexistent/pal.png", folder):
+            with mock.patch.object(self.mrs, "chrome_path", side_effect=AssertionError("Chrome was looked for")):
+                with self.assertRaises(SystemExit) as caught:
+                    self.mrs.main(["prog", path])
+            self.assertIn(path, str(caught.exception))
+
+    def test_no_arguments_prints_usage(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.mrs.main(["prog"])
+        self.assertTrue(str(caught.exception).startswith("usage:"))
+
+
 if __name__ == "__main__":
     unittest.main()
