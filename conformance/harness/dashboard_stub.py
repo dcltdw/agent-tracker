@@ -2,7 +2,7 @@
 
 The page (GET /) is fetched once from the implementation under test and then served as it is; /api/state answers
 the JSON the test sets (and records each request), every POST is recorded (path, headers, body) and answered with a
-configurable status and body. This lets a test put the page in any state (a failed gh, a 30-hour wait, a card with every
+configurable status and body. GET /background answers a picture a test sets with set_background (404 until then). This lets a test put the page in any state (a failed gh, a 30-hour wait, a card with every
 field) without building that state in a real tracker, and see exactly what a button sends. Nothing here imports the
 implementation.
 """
@@ -33,6 +33,7 @@ class StubTracker:
         self.post_raw = None     # bytes to answer a POST with instead of post_body
         self.post_delay = 0.0    # seconds to wait before answering a POST
         self.post_drop = False   # close the connection without answering a POST (the page's fetch fails)
+        self.background = None   # (bytes, content type) answered at GET /background; 404 while None
         self.lock = threading.Lock()
         stub = self
 
@@ -60,6 +61,11 @@ class StubTracker:
                         time.sleep(delay)
                     raw = state if isinstance(state, bytes) else json.dumps(state).encode("utf-8")
                     return self._send(status, raw)
+                if path == "/background":
+                    with stub.lock:
+                        background = stub.background
+                    if background is not None:
+                        return self._send(200, background[0], background[1])
                 self._send(404, b'{"error": "not found"}')
 
             def do_POST(self):
@@ -92,6 +98,10 @@ class StubTracker:
     def set_state(self, state):
         with self.lock:
             self.state = state
+
+    def set_background(self, data, content_type):
+        with self.lock:
+            self.background = (data, content_type)
 
     def post_count(self):
         with self.lock:

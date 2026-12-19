@@ -276,5 +276,108 @@ class Checker(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
 
 
+class StubBackground(unittest.TestCase):
+    def stub(self):
+        from harness.dashboard_stub import StubTracker
+        stub = StubTracker(b"<html></html>")
+        self.addCleanup(stub.close)
+        return stub
+
+    def test_background_is_404_until_one_is_set(self):
+        import urllib.error
+        import urllib.request
+        stub = self.stub()
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(stub.url + "background")
+        self.assertEqual(caught.exception.code, 404)
+
+    def test_a_set_background_is_served_with_its_type(self):
+        import urllib.request
+        stub = self.stub()
+        stub.set_background(b"\x89PNG fake", "image/png")
+        with urllib.request.urlopen(stub.url + "background") as r:
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.read(), b"\x89PNG fake")
+            self.assertEqual(r.headers["Content-Type"], "image/png")
+
+
+class ReadmeSnapshot(unittest.TestCase):
+    def setUp(self):
+        from harness.readme_fixture import readme_snapshot
+        self.s = readme_snapshot()
+
+    def test_sessions_by_section(self):
+        counts = {}
+        for r in self.s["sessions"]:
+            counts[r["section"]] = counts.get(r["section"], 0) + 1
+        self.assertEqual(counts, {"high": 2, "medium": 4, "low": 1, "cleanup": 1, "parked": 1})
+
+    def test_medium_mixes_waiting_and_running(self):
+        medium = [r for r in self.s["sessions"] if r["section"] == "medium"]
+        self.assertTrue(any(r["state"] == "waiting" for r in medium))
+        self.assertTrue(any(r["state"] != "waiting" for r in medium))
+        self.assertTrue(any(r["harness"] == "oc" for r in self.s["sessions"]))
+
+    def test_one_banner_for_new_comments(self):
+        self.assertEqual(len(self.s["banner"]), 1)
+        banner = self.s["banner"][0]
+        self.assertEqual(banner["kind"], "comments")
+        for pr in self.s["prs"]:
+            if pr["key"] == banner["key"]:
+                self.assertTrue(pr["alerting"])
+                self.assertEqual(pr["new_comments"], banner["count"])
+            else:
+                self.assertFalse(pr["alerting"])
+
+    def test_pr_groups(self):
+        groups = {pr["group"] for pr in self.s["prs"]}
+        self.assertTrue({"approved", "changes", "ci_failed", "awaiting", "draft"} <= groups)
+
+    def test_cards_briefing_and_recap_are_filled(self):
+        self.assertTrue(self.s["briefing"]["enabled"] and self.s["briefing"]["lines"])
+        self.assertTrue(self.s["standup"]["enabled"] and self.s["standup"]["lines"])
+        self.assertTrue(self.s["release_notes"])
+        first = self.s["release_notes"][0]
+        self.assertTrue(first["loaded"] and first["tickets"])
+
+    def test_only_invented_names(self):
+        text = json.dumps(self.s).lower()
+        for word in ("testorg", "widget", "gadget", "echo-", "octocat"):
+            self.assertNotIn(word, text)
+        self.assertIn("carrotsandkale/", text)
+
+
+class ReadmeScreenshotArgs(unittest.TestCase):
+    def setUp(self):
+        import make_readme_screenshots as mrs
+        self.mrs = mrs
+
+    def test_background_type_by_extension(self):
+        for name, kind in (("a.png", "image/png"), ("a.jpg", "image/jpeg"), ("a.JPEG", "image/jpeg"),
+                           ("a.webp", "image/webp"), ("PAL.GIF", "image/gif")):
+            self.assertEqual(self.mrs.background_type(name), kind)
+
+    def test_unsupported_extension_stops(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.mrs.background_type("x.bmp")
+        self.assertIn("x.bmp", str(caught.exception))
+
+    def test_missing_or_folder_background_stops_before_chrome(self):
+        from unittest import mock
+        folder = os.path.join(tempfile.mkdtemp(), "pal.png")
+        os.mkdir(folder)
+        self.addCleanup(shutil.rmtree, os.path.dirname(folder), True)
+        for path in ("/nonexistent/pal.png", folder):
+            with mock.patch.object(self.mrs, "chrome_path", side_effect=AssertionError("Chrome was looked for")):
+                with self.assertRaises(SystemExit) as caught:
+                    self.mrs.main(["prog", path])
+            self.assertIn(path, str(caught.exception))
+
+    def test_no_arguments_prints_usage(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.mrs.main(["prog"])
+        self.assertTrue(str(caught.exception).startswith("usage:"))
+
+
 if __name__ == "__main__":
     unittest.main()

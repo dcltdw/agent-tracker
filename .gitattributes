@@ -1,6 +1,7 @@
 # Non-shipping files: left out of the release archive (R-INS-95)
 spec/ export-ignore
 conformance/ export-ignore
+docs/superpowers/ export-ignore
 REBUILD-NOTES.md export-ignore
 make-dist.sh export-ignore
 .gitattributes export-ignore
