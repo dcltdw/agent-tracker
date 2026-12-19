@@ -379,5 +379,38 @@ class ReadmeScreenshotArgs(unittest.TestCase):
         self.assertTrue(str(caught.exception).startswith("usage:"))
 
 
+class ReadmeCrop(unittest.TestCase):
+    def test_crop_ends_below_low_and_cuts_no_text_in_either_column(self):
+        from harness.browser import Browser, chrome_path, SKIP_BROWSER
+        from harness.dashboard_fixture import NOW
+        from harness.dashboard_stub import StubTracker
+        from harness.readme_fixture import readme_snapshot
+        import make_readme_screenshots as mrs
+        if SKIP_BROWSER or chrome_path() is None:
+            self.skipTest("no Chrome")
+        from harness import Sandbox
+        sb = Sandbox()
+        self.addCleanup(sb.close)
+        sb.write_config({})
+        sb.start_tracker(wait_poll=False)
+        stub = StubTracker(sb.get("/")[1])
+        self.addCleanup(stub.close)
+        stub.set_state(readme_snapshot())
+        b = Browser(1500, 1000, True)
+        self.addCleanup(b.close)
+        b.fake_date(NOW)
+        b.goto(stub.url)
+        mrs.whole_page(b, 1500)
+        bottom = mrs.crop_bottom(b)
+        low = b.js("Math.ceil(document.querySelector('section.low').getBoundingClientRect().bottom + scrollY)")
+        self.assertGreaterEqual(bottom, low + mrs.CROP_GAP)
+        cut = b.js("""((y) => [...document.querySelectorAll('body *')].filter(e => {
+          const r = e.getBoundingClientRect();
+          const own = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+          return (own || e.matches('input, select, button')) && r.height > 0 && r.top + scrollY < y && r.bottom + scrollY > y;
+        }).map(e => e.textContent.trim().slice(0, 40)))(%d)""" % bottom)
+        self.assertEqual(cut, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,6 +36,24 @@ def background_type(path):
     return kind
 
 
+def crop_bottom(browser):
+    """The page y where the crop ends: at least CROP_GAP below the Low section, moved down past any text, control or
+    bordered box (a card, a row) that the line would otherwise cut, in either column."""
+    return int(browser.js("""((gap) => {
+      let y = Math.ceil(document.querySelector('section.low').getBoundingClientRect().bottom + scrollY) + gap;
+      const spans = [...document.querySelectorAll('body *')].map(e => {
+        const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+        const own = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+        const boxed = ['Top', 'Bottom'].some(side => parseFloat(c['border' + side + 'Width']) > 0);
+        return (own || boxed || e.matches('input, select, button')) && r.height > 0 && r.height < 600
+          ? [r.top + scrollY, r.bottom + scrollY] : null; }).filter(Boolean);
+      for (let moved = true; moved; ) {
+        moved = false;
+        for (const [top, bottom] of spans) if (top < y && bottom > y) { y = Math.ceil(bottom) + 6; moved = true; }
+      }
+      return y; })(%d)""" % CROP_GAP))
+
+
 def main(argv):
     if len(argv) < 2:
         raise SystemExit("usage: make_readme_screenshots.py <background image> [output dir]")
@@ -64,8 +82,7 @@ def main(argv):
             b.set_dark(True)
             height = whole_page(b, WIDTH)
             write(out_dir, "dashboard-full", b.screenshot((0, 0, WIDTH, height)))
-            bottom = int(b.js("Math.ceil(document.querySelector('section.low').getBoundingClientRect().bottom"
-                              " + scrollY) + %d" % CROP_GAP))
+            bottom = crop_bottom(b)
             b.resize(WIDTH, bottom)
             b.idle()
             write(out_dir, "dashboard", b.screenshot((0, 0, WIDTH, bottom)))
