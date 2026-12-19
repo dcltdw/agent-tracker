@@ -301,5 +301,51 @@ class StubBackground(unittest.TestCase):
             self.assertEqual(r.headers["Content-Type"], "image/png")
 
 
+class ReadmeSnapshot(unittest.TestCase):
+    def setUp(self):
+        from harness.readme_fixture import readme_snapshot
+        self.s = readme_snapshot()
+
+    def test_sessions_by_section(self):
+        counts = {}
+        for r in self.s["sessions"]:
+            counts[r["section"]] = counts.get(r["section"], 0) + 1
+        self.assertEqual(counts, {"high": 2, "medium": 4, "low": 1, "cleanup": 1, "parked": 1})
+
+    def test_medium_mixes_waiting_and_running(self):
+        medium = [r for r in self.s["sessions"] if r["section"] == "medium"]
+        self.assertTrue(any(r["state"] == "waiting" for r in medium))
+        self.assertTrue(any(r["state"] != "waiting" for r in medium))
+        self.assertTrue(any(r["harness"] == "oc" for r in self.s["sessions"]))
+
+    def test_one_banner_for_new_comments(self):
+        self.assertEqual(len(self.s["banner"]), 1)
+        banner = self.s["banner"][0]
+        self.assertEqual(banner["kind"], "comments")
+        for pr in self.s["prs"]:
+            if pr["key"] == banner["key"]:
+                self.assertTrue(pr["alerting"])
+                self.assertEqual(pr["new_comments"], banner["count"])
+            else:
+                self.assertFalse(pr["alerting"])
+
+    def test_pr_groups(self):
+        groups = {pr["group"] for pr in self.s["prs"]}
+        self.assertTrue({"approved", "changes", "ci_failed", "awaiting", "draft"} <= groups)
+
+    def test_cards_briefing_and_recap_are_filled(self):
+        self.assertTrue(self.s["briefing"]["enabled"] and self.s["briefing"]["lines"])
+        self.assertTrue(self.s["standup"]["enabled"] and self.s["standup"]["lines"])
+        self.assertTrue(self.s["release_notes"])
+        first = self.s["release_notes"][0]
+        self.assertTrue(first["loaded"] and first["tickets"])
+
+    def test_only_invented_names(self):
+        text = json.dumps(self.s).lower()
+        for word in ("testorg", "widget", "gadget", "echo-", "octocat"):
+            self.assertNotIn(word, text)
+        self.assertIn("carrotsandkale/", text)
+
+
 if __name__ == "__main__":
     unittest.main()
