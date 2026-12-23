@@ -4,9 +4,9 @@ A small background process for macOS that keeps an eye on your Claude Code and O
 sessions. It tells you when a session needs your input, serves a local dashboard, watches your
 open pull requests and keeps a monthly work log you can turn into digests.
 
-[![The dashboard in the dark colour scheme: sessions by priority, open pull requests and a new-comments banner](docs/dashboard.png)](docs/dashboard-full.png)
+[![The dashboard with its parts labelled: PR news in the banner, every agent session in your priority order, forgotten sessions, your open pull requests and release cards](docs/dashboard.png)](docs/dashboard-full.png)
 
-*Click the picture for the full dashboard. All names and data in it are invented.*
+*Click the picture for the full dashboard, with its details explained. All names and data in it are invented.*
 
 The dashboard listens on `127.0.0.1` only (port 47823 unless you chose another) and all data lives
 under `~/.agent-tracker`. Some features send text to outside tools, each of which you can switch off in

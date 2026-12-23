@@ -412,5 +412,97 @@ class ReadmeCrop(unittest.TestCase):
         self.assertEqual(cut, [])
 
 
+class ReadmeCallouts(unittest.TestCase):
+    """The labels drawn on the README pictures, placed on the live page and checked in Chrome."""
+
+    @classmethod
+    def setUpClass(cls):
+        from harness import Sandbox
+        from harness.browser import SKIP_BROWSER, Browser, chrome_path
+        from harness.dashboard_fixture import NOW
+        from harness.dashboard_stub import StubTracker
+        from harness.readme_fixture import readme_snapshot
+        if SKIP_BROWSER or chrome_path() is None:
+            raise unittest.SkipTest("no Chrome")
+        import make_readme_screenshots as mrs
+        from harness import callouts
+        cls.mrs, cls.callouts = mrs, callouts
+        sb = Sandbox()
+        cls.addClassCleanup(sb.close)
+        sb.write_config({})
+        sb.start_tracker(wait_poll=False)
+        cls.stub = StubTracker(sb.get("/")[1])
+        cls.addClassCleanup(cls.stub.close)
+        cls.stub.set_state(readme_snapshot())
+        cls.b = Browser(1500, 1000, True)
+        cls.addClassCleanup(cls.b.close)
+        cls.b.fake_date(NOW)
+
+    def setUp(self):
+        self.b.goto(self.stub.url)
+        self.height = self.mrs.whole_page(self.b, 1500)
+
+    def boxes(self, selector):
+        return self.b.js("""[...document.querySelectorAll(%s)].map(e => { const r = e.getBoundingClientRect();
+          return [e.textContent, r.left, r.top, r.right, r.bottom]; })""" % json.dumps(selector))
+
+    def assert_apart_and_inside(self, boxes, width, height):
+        for i, (name, left, top, right, bottom) in enumerate(boxes):
+            self.assertTrue(left >= 0 and top >= 0 and right <= width and bottom <= height, name + " leaves the picture")
+            for other, l2, t2, r2, b2 in boxes[i + 1:]:
+                self.assertFalse(left < r2 and l2 < right and top < b2 and t2 < bottom, name + " overlaps " + other)
+
+    def test_each_arrow_ends_at_its_target_and_crosses_no_text_or_control(self):
+        placed = self.callouts.measure(self.b)
+        self.assertEqual(len(placed["details"]), len(self.callouts.DETAILS))
+        texts = self.b.js("""(() => { const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { if (!w.currentNode.textContent.trim() || w.currentNode.parentElement.closest('select, script, style')) continue;
+            const g = document.createRange(); g.selectNodeContents(w.currentNode);
+            for (const r of g.getClientRects()) if (r.width) out.push([w.currentNode.textContent, r.left, r.top, r.right, r.bottom]); }
+          for (const e of document.querySelectorAll('select, input, button')) { const r = e.getBoundingClientRect();
+            out.push([e.tagName, r.left, r.top, r.right, r.bottom]); }
+          return out; })()""")
+        self.assertGreater(len(texts), 100)
+        for detail, (zone, label, selector, text, way) in zip(placed["details"], self.callouts.DETAILS):
+            (x, y), step = detail["path"][-1], {"left": (8, 0), "right": (-8, 0), "above": (0, 8)}[way]
+            hit = self.b.js("(e => !!e.closest(%s))(document.elementFromPoint(%f, %f))"
+                            % (json.dumps(selector), x + step[0], y + step[1]))
+            self.assertTrue(hit, label + " does not end at its target")
+            edge = 0 if way != "right" else 1500
+            path = [(edge, detail["path"][0][1])] + [tuple(p) for p in detail["path"]]
+            for (x1, y1), (x2, y2) in zip(path, path[1:]):
+                for words, left, top, right, bottom in texts:
+                    self.assertFalse(min(x1, x2) < right and left < max(x1, x2) and min(y1, y2) < bottom and
+                                     top < max(y1, y2) + 0.1, "%s: its arrow crosses %r" % (label, words))
+
+    def test_full_view_labels_stay_apart_and_inside(self):
+        placed = self.callouts.measure(self.b)
+        width, height = self.callouts.show(self.b, self.callouts.full_page(self.b.screenshot(), placed, 1500, self.height))
+        zones, details = self.boxes(".tab"), self.boxes(".detail")
+        self.assertEqual((len(zones), len(details)), (len(self.callouts.ZONES), len(self.callouts.DETAILS)))
+        self.assert_apart_and_inside(zones + details, width, height)
+        slopes = self.b.js("[...document.querySelectorAll('polyline.edge')].map(e => Math.abs(e.points[0].y - e.points[1].y))")
+        for (zone, label, *_), slope in zip(self.callouts.DETAILS, slopes):
+            self.assertLess(slope, 12, label + " was pushed away from its arrow")
+
+    def test_preview_labels_the_zones_above_the_cut_only(self):
+        bottom = self.mrs.crop_bottom(self.b)
+        self.b.resize(1500, bottom)
+        placed = self.callouts.measure(self.b)
+        width, height = self.callouts.show(self.b, self.callouts.preview_page(self.b.screenshot(), placed, 1500, bottom))
+        self.assertEqual((width, height), (1500, bottom))
+        labels = self.boxes(".plate")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('.plate b')].map(e => e.textContent)"),
+                         ["PR news", "Every agent session, in your priority order", "Forgotten sessions", "Your open PRs",
+                          "Release cards"])
+        self.assert_apart_and_inside(labels, width, height)
+
+    def test_a_target_that_is_gone_stops_with_its_name(self):
+        self.b.js("document.querySelectorAll('section.release').forEach(e => e.remove())")
+        with self.assertRaises(SystemExit) as caught:
+            self.callouts.measure(self.b)
+        self.assertIn("Release cards", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
