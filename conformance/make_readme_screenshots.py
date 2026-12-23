@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Photographs the dashboard for the README: a crop (docs/dashboard.png) and the whole page (docs/dashboard-full.png).
+"""Photographs the dashboard for the README and labels its parts: a preview of the top of the page (docs/dashboard.png) and
+the whole page (docs/dashboard-full.png).
 
 Usage: make_readme_screenshots.py <background image> [output dir]   (default: docs/ at this repo's root)
 
@@ -8,7 +9,10 @@ web shop, the Carrots and Kale Store (harness/readme_fixture.py). Nothing real i
 you pass in, which is served to the page as its background and is never copied into the repository: only the finished
 screenshots are. Chrome is driven as in make_screenshots.py (dark scheme, 1500 px wide, the page's clock fixed).
 
-The crop ends a little below the Low section and is taken in a window of its own height, so the background (cover, fixed)
+The labels, their colours and what they point at are in harness/callouts.py. They are placed on the live page, so a rerun
+moves them with the layout, and the script stops when something they point at is no longer there.
+
+The preview ends a little below the Low section and is taken in a window of its own height, so the background (cover, fixed)
 scales as it would in a browser; in the whole-page picture the background stretches over the full height.
 """
 import os
@@ -18,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from harness import Sandbox  # noqa: E402
+from harness import callouts  # noqa: E402
 from harness.browser import Browser, chrome_path  # noqa: E402
 from harness.dashboard_fixture import NOW  # noqa: E402
 from harness.dashboard_stub import StubTracker  # noqa: E402
@@ -81,11 +86,14 @@ def main(argv):
             b.goto(stub.url)
             b.set_dark(True)
             height = whole_page(b, WIDTH)
-            write(out_dir, "dashboard-full", b.screenshot((0, 0, WIDTH, height)))
+            full = callouts.full_page(b.screenshot(), callouts.measure(b), WIDTH, height)
             bottom = crop_bottom(b)
             b.resize(WIDTH, bottom)
             b.idle()
-            write(out_dir, "dashboard", b.screenshot((0, 0, WIDTH, bottom)))
+            preview = callouts.preview_page(b.screenshot(), callouts.measure(b), WIDTH, bottom)
+            for name, page in (("dashboard-full", full), ("dashboard", preview)):
+                width, height = callouts.show(b, page)
+                write(out_dir, name, b.screenshot((0, 0, width, height)))
         finally:
             b.close()
     finally:
